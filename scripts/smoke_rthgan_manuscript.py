@@ -16,10 +16,11 @@ sys.path.insert(0, str(ROOT))
 from data.landsat import fit_landsat_normalization
 from experiment_utils import deep_merge, read_yaml, write_json
 from infer_rthgan import run_inference
+from models.rghsg import ARCHITECTURE_MODES
 from train_rthgan import run_training
 
 
-def run_smoke(output_dir):
+def run_smoke(output_dir, *, architecture_mode="legacy_radial", device="cpu"):
     import rasterio
     root = Path(output_dir).resolve()
     if root.exists():
@@ -51,7 +52,8 @@ def run_smoke(output_dir):
     write_json(statistics_path, statistics)
     config = deep_merge(read_yaml(ROOT / "configs/model/rthgan_manuscript.yaml"),
         read_yaml(ROOT / "configs/train/rthgan_manuscript_smoke.yaml"),
-        {"dataset": {"manifest": str(manifest), "normalization": str(statistics_path)},
+        {"device": device, "model": {"generator": {"architecture_mode": architecture_mode}},
+         "dataset": {"manifest": str(manifest), "normalization": str(statistics_path)},
          "thermal": {"sensor": "landsat8", "normalization": statistics["temperature"],
              "sensor_response": {"wavelength_um": [10.6, 10.9, 11.19], "response": [.2, 1., .3]}, "weighting": "hcw"}})
     previous_threads = torch.get_num_threads()
@@ -61,7 +63,7 @@ def run_smoke(output_dir):
         run_training(config, root / "run", resume=root / "run/checkpoints/last.pth")
         # Remove the reference context to prove inference cannot depend on it.
         context_path.unlink()
-        result = run_inference(checkpoint, manifest, root / "results", max_samples=1,
+        result = run_inference(checkpoint, manifest, root / "results", max_samples=1, device=device,
             evaluation_config={"evaluation": {"metrics": {"lpips": False, "fid": False, "kid": False}}})
     finally:
         torch.set_num_threads(previous_threads)
@@ -73,8 +75,10 @@ def run_smoke(output_dir):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--architecture-mode", choices=ARCHITECTURE_MODES, default="legacy_radial")
+    parser.add_argument("--device", default="cpu")
     args = parser.parse_args()
-    result = run_smoke(args.output_dir)
+    result = run_smoke(args.output_dir, architecture_mode=args.architecture_mode, device=args.device)
     print(json.dumps({"synthetic_only": True, "evaluation_scope": result["evaluation_scope"],
         "images": result["num_test_images"], "output": str(args.output_dir)}, indent=2))
 

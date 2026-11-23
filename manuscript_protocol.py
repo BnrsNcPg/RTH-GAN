@@ -11,23 +11,35 @@ def experiment_identity(config):
     """Keep legacy labels while giving explicit ablations distinct result rows."""
     intensity = config["dataset"].get("input_mode", "quantitative_landsat") == "jpeg_intensity"
     model = config["model"]
-    explicit = ("variant" in model or "fusion_variant" in model.get("generator", {})
-                or "rpa_variant" in model.get("generator", {})
+    generator = model.get("generator", {})
+    variant = model.get("variant", "rgg")
+    mode = generator.get("architecture_mode", "legacy_radial") if variant == "rgg" else "none"
+    gate_disabled = generator.get("hierarchical_gate_enabled") is False
+    if mode == "hyperbolic_hierarchy" and gate_disabled:
+        mode = "hyperbolic_hierarchy_no_gate"
+    hierarchy = mode not in {"legacy_radial", "none"}
+    explicit = (hierarchy or "variant" in model or "fusion_variant" in generator
+                or "rpa_variant" in generator
                 or "control" in config["thermal"])
     if not explicit:
         return {"method": "rthgan_intensity_proxy" if intensity else "rthgan_manuscript",
                 "method_display_name": "RTH-GAN (JPEG intensity proxy)" if intensity else "RTH-GAN (manuscript implementation)"}
-    variant = model.get("variant", "rgg")
-    fusion = model.get("generator", {}).get("fusion_variant", "full") if variant == "rgg" else "none"
+    fusion = generator.get("fusion_variant", "full") if variant == "rgg" else "none"
     control = intensity_control(config) if intensity else "thermal_" + config["thermal"].get("weighting", "hcw")
     architecture = variant + ("_" + fusion if variant == "rgg" else "")
-    rpa = model.get("generator", {}).get("rpa_variant", "full")
+    if hierarchy:
+        architecture = f"{variant}_{mode}"
+        if mode != "hyperbolic_hierarchy_no_gate" and gate_disabled:
+            architecture += "_fixed_fusion"
+    rpa = generator.get("rpa_variant", "full")
     if variant == "rgg" and rpa != "full":
         architecture += "_" + rpa
     identity = {"method": f"rthgan_{'jpeg' if intensity else 'quantitative'}_{architecture}_{control}",
             "method_display_name": f"{architecture} / {control}",
             "generator_variant": variant, "fusion_variant": fusion, "auxiliary_control": control}
-    if "rpa_variant" in model.get("generator", {}):
+    if hierarchy:
+        identity["architecture_mode"] = mode
+    if "rpa_variant" in generator:
         identity["rpa_variant"] = rpa
     if config.get("protocol") == "manuscript_reproducibility_v2":
         identity["method"] += "_repro_v2"

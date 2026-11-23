@@ -21,6 +21,7 @@ from experiment_utils import (canonical_config_hash, deep_merge, file_sha256, fi
     write_environment, write_json)
 from manuscript_training import ManuscriptTrainer
 from manuscript_protocol import experiment_identity, uses_pinn
+from models.rghsg import ARCHITECTURE_MODES
 
 
 def capture_rng(loader_generator):
@@ -110,6 +111,18 @@ def run_training(config, output_dir, *, resume=None):
     validation_loader = DataLoader(validation, batch_size=1, shuffle=False, num_workers=0)
     trainer = ManuscriptTrainer(config, device=device)
     identity = experiment_identity(config)
+    architecture = (trainer.generator.architecture_metadata()
+                    if hasattr(trainer.generator, "architecture_metadata") else None)
+    parameter_counts = {"generator": sum(p.numel() for p in trainer.generator.parameters()),
+                        "generator_trainable": sum(p.numel() for p in trainer.generator.parameters() if p.requires_grad),
+                        "discriminator": sum(p.numel() for p in trainer.discriminator.parameters())}
+    optimizers = {}
+    for name, optimizer in (("pinn", trainer.optimizer_pinn), ("generator", trainer.optimizer_g),
+                            ("discriminator", trainer.optimizer_d)):
+        if optimizer is not None:
+            optimizers[name] = {"name": type(optimizer).__name__, "learning_rate": optimizer.defaults["lr"],
+                                "betas": list(optimizer.defaults["betas"])}
+    run_model = {"architecture": architecture, "parameter_counts": parameter_counts, "optimizers": optimizers}
     auxiliary_definition = (trainer.auxiliary.control_definition()
                             if hasattr(trainer.auxiliary, "control_definition") else None)
     if auxiliary_definition is not None:
@@ -121,7 +134,8 @@ def run_training(config, output_dir, *, resume=None):
     source_paths = ("train_rthgan.py", "manuscript_training.py", "data/landsat.py", "rtd/thermal.py", "rtd/hcw.py",
         "models/thermal_rtd.py", "models/rghsg.py", "models/discriminator.py", "models/modules/manuscript_retinex.py",
         "models/modules/manuscript_fusion.py", "models/modules/pinn_retinex.py", "models/modules/euclidean_hyperbolic_fusion_v2.py",
-        "models/manuscript_ablation.py", "models/generator.py", "manuscript_protocol.py")
+        "models/manuscript_ablation.py", "models/generator.py", "manuscript_protocol.py",
+        "models/modules/manuscript_hierarchy.py")
     source_hashes = {name: file_sha256_lf_normalized(Path(__file__).resolve().parent / name) for name in source_paths}
     if input_mode == "jpeg_intensity":
         for name in ("data/jpeg_pairs.py", "data/manifest.py", "models/intensity_rtd.py",
@@ -153,10 +167,11 @@ def run_training(config, output_dir, *, resume=None):
             shutil.copy2(preparation_report, output / "preparation_snapshot.json")
         write_json(output / "normalization.json", statistics)
         write_environment(output / "environment.txt", device)
-        write_json(output / "provenance.json", {**identity, "git_commit": git_commit(),
+        write_json(output / "provenance.json", {**identity, **run_model, "git_commit": git_commit(),
             "git_status": git_status_snapshot(), "manifest_sha256": file_sha256(manifest),
             "config_hash": fingerprint, "source_hashes": source_hashes, "seed": config["seed"], "started_at": utc_timestamp(),
             "evaluation_scope": "smoke" if max_batches else "formal",
+            "dataset_config": config["dataset"],
             "data_domain": input_mode, "physical_interpretation": input_mode == "quantitative_landsat",
             "auxiliary_definition": auxiliary_definition,
             "training_objectives": trainer.training_objectives,
@@ -193,6 +208,7 @@ def run_training(config, output_dir, *, resume=None):
                     if improved:
                         selection = {"phase": phase, "epoch": epoch + 1, "validation_l1": best}
                 checkpoint = {"format": "rthgan_manuscript_v1", "config": config, "statistics": statistics,
+                    **run_model,
                     "auxiliary_definition": auxiliary_definition,
                     "training_objectives": trainer.training_objectives,
                     "model_state_position": {"phase": phase, "epoch": epoch + 1},
@@ -219,12 +235,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset-config", required=True)
     parser.add_argument("--model-config", default="configs/model/rthgan_manuscript.yaml")
+    parser.add_argument("--architecture-mode", choices=ARCHITECTURE_MODES,
+                        help="Override model.generator.architecture_mode for a controlled RGG ablation")
     parser.add_argument("--train-config", required=True)
     parser.add_argument("--thermal-config", required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--resume", type=Path)
     args = parser.parse_args()
     config = deep_merge(read_yaml(args.dataset_config), read_yaml(args.model_config), read_yaml(args.train_config))
+    if args.architecture_mode is not None:
+        if config["model"].get("variant", "rgg") != "rgg":
+            parser.error("--architecture-mode requires the RGG generator")
+        config["model"].setdefault("generator", {})["architecture_mode"] = args.architecture_mode
     config["thermal"] = read_yaml(args.thermal_config)
     run_training(config, args.output_dir, resume=args.resume)
 

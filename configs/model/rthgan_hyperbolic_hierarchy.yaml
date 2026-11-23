@@ -1,0 +1,34 @@
+# Prospective HHRM experiment. Encoder, decoder and PINN match the legacy model.
+model:
+  name: rthgan_manuscript
+  discriminator_channels: 64
+  generator:
+    architecture_mode: hyperbolic_hierarchy
+    widths: [40, 80, 160, 320]
+    depths: [2, 2, 6, 2]
+    feature_channels: 64
+    masks: 4
+    attention_heads: 4
+    hyperbolic_curvature: 1.0
+    num_bg_nodes: 4
+    hierarchy_depth: 3
+    frechet_iterations: 4
+    node_pool_temperature: 4.0
+    tangent_bound: 0.5
+    pinn:
+      positional_frequencies: 4
+      hidden_channels: 32
+      hidden_layers: 3
+      l_max: 1.0
+      lambda_s: 0.001
+      beta: 0.5
+      epsilon_w: 0.0001
+      epsilon_r: 0.001
+      reflectance_max: 4.0
+      num_interior_points: 1024
+      num_boundary_points: 256
+      lambda_pde: 1.0
+      lambda_bc: 0.1
+      lambda_tv: 0.01
+      lambda_val: 1.0
+      formulation_mode: corrected

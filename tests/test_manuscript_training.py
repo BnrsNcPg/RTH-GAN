@@ -1,9 +1,12 @@
 import copy
+import json
 import pytest
 import torch
 
 from experiment_utils import deep_merge, read_yaml
+from manuscript_protocol import experiment_identity
 from manuscript_training import ManuscriptTrainer, frozen_discriminator
+from models.rghsg import ARCHITECTURE_MODES
 
 
 @pytest.fixture(autouse=True)
@@ -14,10 +17,11 @@ def limited_threads():
     torch.set_num_threads(previous)
 
 
-@pytest.fixture
-def trainer():
+@pytest.fixture(params=["legacy_radial", "hyperbolic_hierarchy"])
+def trainer(request):
     config = deep_merge(read_yaml("configs/model/rthgan_manuscript.yaml"), read_yaml("configs/train/rthgan_manuscript_smoke.yaml"),
-        {"thermal": {"normalization": {"minimum_kelvin": 250., "maximum_kelvin": 350., "source_split": "train"},
+        {"model": {"generator": {"architecture_mode": request.param}},
+         "thermal": {"normalization": {"minimum_kelvin": 250., "maximum_kelvin": 350., "source_split": "train"},
          "sensor_response": {"wavelength_um": [10., 11., 12.], "response": [1., 1., 1.]}}})
     return ManuscriptTrainer(config)
 
@@ -99,26 +103,37 @@ def test_trainer_checkpoint_restores_models_and_optimizer_state(trainer):
     assert len(trainer.optimizer_g.state) == len(restored.optimizer_g.state)
 
 
-def test_synthetic_end_to_end_training_resume_and_context_free_evaluation(tmp_path):
+@pytest.mark.parametrize("mode", ["legacy_radial", "hyperbolic_hierarchy"])
+def test_synthetic_end_to_end_training_resume_and_context_free_evaluation(tmp_path, mode):
     pytest.importorskip("rasterio")
     from scripts.smoke_rthgan_manuscript import run_smoke
-    result = run_smoke(tmp_path / "smoke")
+    result = run_smoke(tmp_path / "smoke", architecture_mode=mode)
     assert result["synthetic_only"] and result["evaluation_scope"] == "smoke"
     assert result["num_test_images"] == 1 and result["reference_context_used_by_generator"] is False
     root = tmp_path / "smoke"
     state = torch.load(root / "run/checkpoints/last.pth", weights_only=False)
     assert state["completed"] == {"pinn": 1, "warmup": 1, "adversarial": 1}
     assert state["training_git_commit"]
+    assert result["architecture"] == state["architecture"]
+    assert result["architecture"]["architecture_mode"] == mode
+    assert result["parameter_counts"]["generator"] > result["parameter_counts"]["generator_trainable"]
+    provenance = json.loads((root / "run/provenance.json").read_text(encoding="utf-8"))
+    assert provenance["architecture"] == state["architecture"]
+    assert provenance["optimizers"]["pinn"]["betas"] == [.9, .999]
+    assert provenance["optimizers"]["generator"]["learning_rate"] == .0002
+    assert provenance["seed"] == 42 and "manifest" in provenance["dataset_config"]
     assert len(state["source_hashes"]["models/rghsg.py"]) == 64
+    assert len(state["source_hashes"]["models/modules/manuscript_hierarchy.py"]) == 64
     assert len((root / "run/history.jsonl").read_text().splitlines()) == 3
     assert (root / "results/predictions_kelvin/synthetic_test.npy").is_file()
 
 
-def test_interrupted_training_resumes_to_same_weights_as_uninterrupted_run(tmp_path, monkeypatch):
+@pytest.mark.parametrize("mode", ["legacy_radial", "hyperbolic_hierarchy"])
+def test_interrupted_training_resumes_to_same_weights_as_uninterrupted_run(tmp_path, monkeypatch, mode):
     pytest.importorskip("rasterio")
     from scripts.smoke_rthgan_manuscript import run_smoke
     from train_rthgan import run_training
-    run_smoke(tmp_path / "reference")
+    run_smoke(tmp_path / "reference", architecture_mode=mode)
     original = ManuscriptTrainer.train_step
     def interrupted(self, batch, *, adversarial):
         if adversarial:
@@ -127,10 +142,40 @@ def test_interrupted_training_resumes_to_same_weights_as_uninterrupted_run(tmp_p
     with monkeypatch.context() as patch:
         patch.setattr(ManuscriptTrainer, "train_step", interrupted)
         with pytest.raises(RuntimeError, match="synthetic interruption"):
-            run_smoke(tmp_path / "interrupted")
+            run_smoke(tmp_path / "interrupted", architecture_mode=mode)
     root = tmp_path / "interrupted/run"
     run_training(read_yaml(root / "config.yaml"), root, resume=root / "checkpoints/last.pth")
     uninterrupted = torch.load(tmp_path / "reference/run/checkpoints/last.pth", weights_only=False)
     resumed = torch.load(root / "checkpoints/last.pth", weights_only=False)
     assert_state_equal(uninterrupted["trainer"]["generator"], resumed["trainer"]["generator"])
     assert_state_equal(uninterrupted["trainer"]["discriminator"], resumed["trainer"]["discriminator"])
+
+
+def test_hierarchy_parameters_receive_gradients_in_both_gan_stages():
+    config = deep_merge(read_yaml("configs/model/rthgan_hyperbolic_hierarchy.yaml"),
+        read_yaml("configs/train/rthgan_manuscript_smoke.yaml"),
+        {"thermal": {"normalization": {"minimum_kelvin": 250., "maximum_kelvin": 350., "source_split": "train"},
+         "sensor_response": {"wavelength_um": [10., 11., 12.], "response": [1., 1., 1.]}}})
+    trainer = ManuscriptTrainer(config)
+    sample = batch()
+    trainer.pretrain_step(sample)
+    prior = copy.deepcopy(trainer.generator.retinex.state_dict())
+    for adversarial in (False, True):
+        values = trainer.train_step(sample, adversarial=adversarial)
+        assert values["hac"] > 0
+        assert values["g_total"] == pytest.approx(100 * values["l1"] + values["hac"] + values["adversarial"])
+        for module in (trainer.generator.region_embedding, trainer.generator.relation_model,
+                       trainer.generator.node_to_spatial, trainer.generator.mask_head):
+            gradients = [parameter.grad for parameter in module.parameters() if parameter.requires_grad]
+            assert all(gradient is not None and torch.isfinite(gradient).all() for gradient in gradients)
+            assert any(gradient.abs().sum() > 0 for gradient in gradients)
+        assert_state_equal(prior, trainer.generator.retinex.state_dict())
+        assert all(parameter.grad is None for parameter in trainer.generator.retinex.parameters())
+
+
+def test_hierarchy_ablations_receive_distinct_result_identities():
+    base = {"dataset": {}, "thermal": {}, "model": {"generator": {}}}
+    identities = [experiment_identity(deep_merge(base, {"model": {"generator": {"architecture_mode": mode}}}))
+                  for mode in ARCHITECTURE_MODES]
+    assert len({identity["method"] for identity in identities}) == len(ARCHITECTURE_MODES)
+    assert identities[0] == experiment_identity(base)

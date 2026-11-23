@@ -28,6 +28,10 @@ def run_inference(checkpoint, manifest, output_dir, *, split="test", device="cpu
     if state.get("format") != "rthgan_manuscript_v1":
         raise ValueError("Expected a manuscript RTH-GAN checkpoint")
     generator = build_manuscript_generator(state["config"]["model"]).to(device).eval()
+    architecture = generator.architecture_metadata() if hasattr(generator, "architecture_metadata") else None
+    saved_architecture = state.get("architecture")
+    if saved_architecture is not None and saved_architecture != architecture:
+        raise ValueError("Checkpoint architecture metadata does not match its model configuration")
     generator.load_state_dict(state["trainer"]["generator"], strict=True)
     intensity = state["statistics"].get("data_domain") == "jpeg_intensity"
     if intensity:
@@ -72,6 +76,7 @@ def run_inference(checkpoint, manifest, output_dir, *, split="test", device="cpu
         "experiment_name": state["config"]["experiment_name"], "dataset": dataset_name, "split": split,
         "data_domain": "jpeg_intensity" if intensity else "quantitative_landsat", "physical_interpretation": not intensity,
         "seed": state["config"]["seed"], "checkpoint": str(Path(checkpoint).resolve()),
+        "architecture": architecture, "parameter_counts": state.get("parameter_counts"),
         "checkpoint_sha256": file_sha256(checkpoint), "dataset_manifest_hash": file_sha256(manifest),
         "git_commit": git_commit(), "config_hash": state["config_hash"],
         "training_git_commit": state.get("training_git_commit"), "training_completed_epochs": state["completed"],
