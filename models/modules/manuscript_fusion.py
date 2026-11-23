@@ -109,3 +109,31 @@ class GeodesicDualSpaceFusion(nn.Module):
         if return_details:
             return fused, details
         return fused
+
+
+class HierarchicalFeatureFusion(nn.Module):
+    """Fuse signed local fields and Euclidean features returned from HHRM."""
+
+    def __init__(self, channels, *, gate_enabled=True):
+        super().__init__()
+        self.euclidean = nn.Sequential(nn.Conv2d(2 * channels, channels, 3, padding=1), nn.GELU())
+        self.gate = nn.Conv2d(2 * channels, channels, 1) if gate_enabled else None
+
+    def forward(self, foreground, background, hierarchical, *, return_details=False):
+        if foreground.ndim != 4 or foreground.shape != background.shape:
+            raise ValueError("Foreground/background fields must have matching BCHW shapes")
+        local = self.euclidean(torch.cat([foreground, background], dim=1))
+        # The late-placement control builds its region nodes from this local feature.
+        if callable(hierarchical):
+            hierarchical = hierarchical(local)
+        if hierarchical.shape != local.shape or hierarchical.device != local.device:
+            raise ValueError("Local/hierarchical fields must have matching BCHW shapes and devices")
+        if self.gate is None:
+            gamma = None
+            fused = 0.5 * (local + hierarchical)
+        else:
+            gamma = self.gate(torch.cat([local, hierarchical], dim=1)).sigmoid()
+            fused = gamma * local + (1 - gamma) * hierarchical
+        if return_details:
+            return fused, {"F_loc": local, "F_hyp": hierarchical, "fusion_gate": gamma}
+        return fused

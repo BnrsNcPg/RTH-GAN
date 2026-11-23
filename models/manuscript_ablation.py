@@ -93,6 +93,8 @@ def build_manuscript_generator(model_config: Mapping):
     if variant == "rgg":
         return RetinexGuidedHyperbolicGenerator(**generator_config)
     if variant in {"n", "n_pinn"}:
+        if generator_config.get("architecture_mode", "legacy_radial") != "legacy_radial":
+            raise ValueError("Hierarchy architecture modes require the RGG generator")
         baseline_config = dict(model_config.get("baseline_generator", {}))
         return ManuscriptUNetAblation(with_pinn=variant == "n_pinn",
             pinn=generator_config.get("pinn"), **baseline_config)
