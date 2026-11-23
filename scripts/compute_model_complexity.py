@@ -9,7 +9,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from experiment_utils import canonical_config_hash, file_sha256, git_commit, read_yaml, utc_timestamp, write_json
-from scripts.model_profiling import build_profile_generator, contraction_counts, inference_scope, parameter_counts
+from scripts.model_profiling import build_profile_generator, contraction_counts, inference_scope, parameter_counts, profile_identity
 
 
 def main():
@@ -26,11 +26,14 @@ def main():
         raise ValueError("input-size must be positive")
     model_config = read_yaml(args.model_config)
     generator = build_profile_generator(method, model_config, args.device, args.checkpoint)
+    name, architecture = profile_identity(generator, method["method"])
     sample = torch.zeros(1, 3, args.input_size, args.input_size, device=args.device)
     payload = {
-        "schema_version": 2,
+        "schema_version": 3,
         "method": method["method"],
         "display_name": method["display_name"],
+        "architecture": architecture,
+        "device": str(sample.device),
         "input_shape": [1, 3, args.input_size, args.input_size],
         **parameter_counts(generator),
         **contraction_counts(generator, sample),
@@ -43,7 +46,7 @@ def main():
         "timestamp": utc_timestamp(),
     }
     args.output_root.mkdir(parents=True, exist_ok=True)
-    output = args.output_root / f"{method['method']}.json"
+    output = args.output_root / f"{name}.json"
     write_json(output, payload)
     print(output)
 
