@@ -5,6 +5,8 @@
 /configs/*
 !/data/
 /data/*
+!/docs/
+/docs/*
 !/metrics/
 /metrics/*
 !/models/
@@ -44,6 +46,7 @@
 !/configs/methods/rthgan_manuscript.yaml
 !/configs/model/rthgan_manuscript.yaml
 !/configs/model/rthgan_manuscript_profile_512.yaml
+!/configs/model/rthgan_hyperbolic_hierarchy.yaml
 !/configs/rtd/intensity_control_clipping_matched_l1.yaml
 !/configs/rtd/intensity_control_hcw.yaml
 !/configs/rtd/intensity_control_uniform.yaml
@@ -61,6 +64,7 @@
 !/data/landsat_jpeg_preparation.py
 !/data/manifest.py
 !/data/transforms.py
+!/docs/hyperbolic_hierarchy_refactor.md
 !/experiment_utils.py
 !/infer_rthgan.py
 !/manuscript_protocol.py
@@ -77,6 +81,7 @@
 !/models/modules/euclidean_hyperbolic_fusion.py
 !/models/modules/euclidean_hyperbolic_fusion_v2.py
 !/models/modules/manuscript_fusion.py
+!/models/modules/manuscript_hierarchy.py
 !/models/modules/manuscript_retinex.py
 !/models/modules/pinn_retinex.py
 !/models/rghsg.py
@@ -105,6 +110,8 @@
 !/tests/test_manuscript_ablation.py
 !/tests/test_manuscript_control_workflow.py
 !/tests/test_manuscript_generator.py
+!/tests/test_manuscript_hierarchy.py
+!/tests/test_manuscript_hierarchy_generator.py
 !/tests/test_manuscript_retinex_safety.py
 !/tests/test_manuscript_training.py
 !/tests/test_metrics.py

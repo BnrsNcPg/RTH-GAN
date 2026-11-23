@@ -23,7 +23,10 @@ python -m pip install rasterio
 
 - `models/rghsg.py`: full RGB-to-single-channel generator.
 - `models/modules/manuscript_retinex.py`: frozen PINN priors and safe reflectance.
-- `models/modules/manuscript_fusion.py`: local/radial adaptive fusion.
+- `models/modules/manuscript_fusion.py`: legacy local/radial TAFF and
+  local/hierarchical TAFF.
+- `models/modules/manuscript_hierarchy.py`: region pooling, Poincaré hierarchy,
+  and node-to-spatial projection.
 - `models/thermal_rtd.py` and `models/intensity_rtd.py`: quantitative thermal
   consistency and the separate dimensionless JPEG intensity proxy.
 - `train_rthgan.py` / `infer_rthgan.py`: staged training, strict checkpoints,
@@ -70,11 +73,19 @@ Quantitative training can use `train_rthgan.py` with explicit `--dataset-config`
 `--model-config`, `--train-config`, `--thermal-config`, and `--output-dir`.
 Fill physical normalization and sensor-response fields using actual data.
 
+The historical manuscript configurations select `legacy_radial`.
+`configs/model/rthgan_hyperbolic_hierarchy.yaml` selects the prospective HHRM
+model. Use `train_rthgan.py --architecture-mode` with the same dataset, training,
+and thermal configurations to run the architecture controls. See the
+[HHRM technical notes](docs/hyperbolic_hierarchy_refactor.md) for commands and the
+comparison protocol.
+
 ## Validate
 
 ```bash
 python -m pytest -q
 python scripts/smoke_rthgan_manuscript.py --output-dir results/synthetic_smoke
+python scripts/smoke_rthgan_manuscript.py --architecture-mode hyperbolic_hierarchy --output-dir results/synthetic_hhrm
 ```
 
 The smoke command generates synthetic rasters and validates reduced-model
