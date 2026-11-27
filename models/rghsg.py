@@ -28,6 +28,7 @@ ARCHITECTURE_MODES = (
     "hyperbolic_hierarchy_no_gate",
     "hyperbolic_hierarchy",
     "hyperbolic_hierarchy_late",
+    "hyperbolic_hierarchy_only",
 )
 
 # Persist the identities of new architectures independently of configuration
@@ -38,6 +39,7 @@ _HIERARCHY_STATE_CODES = {
     "hyperbolic_hierarchy_no_gate": 6,
     "hyperbolic_hierarchy": 8,
     "hyperbolic_hierarchy_late": 10,
+    "hyperbolic_hierarchy_only": 12,
 }
 
 
@@ -218,12 +220,11 @@ class RetinexGuidedHyperbolicGenerator(nn.Module):
             raise ValueError("hierarchy_depth must be 3 for the fixed scene/group/region topology")
         if hierarchical_gate_enabled is not None and type(hierarchical_gate_enabled) is not bool:
             raise ValueError("hierarchical_gate_enabled must be boolean")
-        if architecture_mode == "hyperbolic_hierarchy_no_gate" and hierarchical_gate_enabled is True:
-            raise ValueError("hyperbolic_hierarchy_no_gate requires hierarchical_gate_enabled=false")
-        gate_enabled = (
-            not legacy and architecture_mode != "hyperbolic_hierarchy_no_gate"
-            and hierarchical_gate_enabled is not False
-        )
+        bypass_taff = architecture_mode == "hyperbolic_hierarchy_only"
+        without_gate = bypass_taff or architecture_mode == "hyperbolic_hierarchy_no_gate"
+        if without_gate and hierarchical_gate_enabled is True:
+            raise ValueError(f"{architecture_mode} requires hierarchical_gate_enabled=false")
+        gate_enabled = not (legacy or without_gate) and hierarchical_gate_enabled is not False
         if architecture_mode == "hyperbolic_hierarchy" and not gate_enabled:
             architecture_mode = "hyperbolic_hierarchy_no_gate"
         hyperbolic = not legacy and architecture_mode != "euclidean_hierarchy"
@@ -261,7 +262,8 @@ class RetinexGuidedHyperbolicGenerator(nn.Module):
                 hierarchy_enabled=hierarchy,
             )
             self.node_to_spatial = NodeToSpatialProjection(embedding_dim, feature_channels)
-            self.fusion = HierarchicalFeatureFusion(feature_channels, gate_enabled=gate_enabled)
+            if not bypass_taff:
+                self.fusion = HierarchicalFeatureFusion(feature_channels, gate_enabled=gate_enabled)
             self.register_buffer("_hierarchy_state_code", torch.tensor(
                 _HIERARCHY_STATE_CODES[architecture_mode] + int(gate_enabled), dtype=torch.int64,
             ))
@@ -287,6 +289,8 @@ class RetinexGuidedHyperbolicGenerator(nn.Module):
             "hierarchical_gate_enabled": gate_enabled,
             "region_feature_source": None if legacy else region_source,
         }
+        if bypass_taff:
+            self._architecture_metadata["decoder_feature_source"] = "F_hyp"
         self.freeze_retinex()
 
     def architecture_metadata(self):
@@ -357,6 +361,9 @@ class RetinexGuidedHyperbolicGenerator(nn.Module):
                    "background": background} if return_details else None
         if self.architecture_mode == "legacy_radial":
             fusion = self.fusion(background, foreground, return_details=return_details)
+        elif self.architecture_mode == "hyperbolic_hierarchy_only":
+            spatial_readout = self._hierarchical_features(features, masks, attention, details)
+            fusion = (spatial_readout, {"F_hyp": spatial_readout}) if return_details else spatial_readout
         else:
             if self.architecture_mode == "hyperbolic_hierarchy_late":
                 def hierarchical(local):

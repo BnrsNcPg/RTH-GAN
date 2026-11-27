@@ -127,9 +127,9 @@ Mask Head、IG-SAGN 和区域投影。
 范数比在零点附近用泰勒展开。球内投影保留开球裕量，atanh 的
 自变量上界与同一裕量一致。初始平滑限幅使节点远离球边界。双曲
 几何采用 FP64，计算只涉及 [B,K,D] 级别节点。特征图池化和空间恢复
-的矩阵乘法采用 FP32，显式 double 输入则使用 FP64。可训练打分、
-门控和投影采用模块参数或自动混合精度适用的 dtype，更新后的节点
-转回输入 dtype。训练器发现非有限损失或参数梯度会报错。
+的矩阵乘法采用 FP32，显式 double 输入则使用 FP64。打分与门控的仿射
+层使用权重的 dtype，输出转回几何 dtype 后再做 softmax 或 sigmoid。
+更新后的切空间节点转回输入 dtype。训练器发现非有限损失或参数梯度会报错。
 
 ## TAFF 与解码器
 
@@ -141,7 +141,8 @@ F_fuse = Γ · F_loc + (1−Γ) · F_hyp
 
 TAFF 使用欧氏特征图。现有解码器为 ConvNeXtV2、1×1 投影、
 PixelShuffle(2)、GELU、3×3 卷积和 Tanh。无融合门控对照取两分支的
-等权平均。
+等权平均。Table 7 的 `w/o TAFF` 对照省去整个 TAFF，直接以 `F_hyp`
+为解码器输入。其检查点与评估来源记录 `decoder_feature_source: F_hyp`。
 
 ## 配置与消融
 
@@ -160,7 +161,7 @@ PixelShuffle(2)、GELU、3×3 卷积和 Tanh。无融合门控对照取两分支
 | hierarchy_depth | 3，固定为场景、组、区域 |
 | frechet_iterations | 4，每个父节点的迭代次数 |
 | node_pool_temperature | 4.0 |
-| hierarchical_gate_enabled | 由模式决定，默认启用新 TAFF 自适应门控，无门控模式关闭 |
+| hierarchical_gate_enabled | 由模式决定，默认启用新 TAFF 自适应门控，等权融合和直接解码模式关闭 |
 
 | 模式 | 区域输入 | 树与融合 |
 |---|---|---|
@@ -170,6 +171,7 @@ PixelShuffle(2)、GELU、3×3 卷积和 Tanh。无融合门控对照取两分支
 | hyperbolic_hierarchy_no_gate | F_vis | 完整双曲树，TAFF 等权融合 |
 | hyperbolic_hierarchy | F_vis | 完整双曲树与自适应 TAFF |
 | hyperbolic_hierarchy_late | F_loc | TAFF 先构造局部图，再由同一关系模块池化并融合，因而同时改变池化来源与位置 |
+| hyperbolic_hierarchy_only | F_vis | 完整双曲树，解码器直接接收 F_hyp，省去局部卷积与融合门控 |
 
 欧氏树、完整双曲树和晚置树的模块参数量一致。关闭 TAFF 门控或
 跳过树消息时省去对应参数。对比时使用同一 manifest、归一化、种子、
@@ -190,6 +192,7 @@ python train_rthgan.py --dataset-config configs/dataset/landsat8_template.yaml -
 python infer_rthgan.py --checkpoint runs/hhrm_seed42/checkpoints/best.pth --manifest datasets/manifests/landsat8.csv --evaluation-config configs/evaluation/default.yaml --output-dir results/hhrm_seed42 --device cuda:0
 python -m pytest -q
 python scripts/smoke_rthgan_manuscript.py --architecture-mode hyperbolic_hierarchy --device cpu --output-dir results/synthetic_hhrm_cpu
+python scripts/smoke_rthgan_manuscript.py --architecture-mode hyperbolic_hierarchy_only --device cpu --output-dir results/synthetic_hhrm_only_cpu
 python scripts/compute_model_complexity.py --model-config configs/model/rthgan_hyperbolic_hierarchy.yaml --input-size 256 --device cuda:0 --output-root results/hhrm_profiles
 python scripts/benchmark_inference.py --untrained --model-config configs/model/rthgan_hyperbolic_hierarchy.yaml --input-size 256 --device cuda:0 --warmup 5 --iterations 20 --output-root results/hhrm_profiles
 ```
@@ -212,6 +215,21 @@ L_adv+λ₁L1+λ₂HAC。最佳检查点仍按验证集 L1 选择。推理按检
 旧径向模型的权重键保持原样。新架构权重携带模式及门控标记，
 加载不兼容权重时会报错。训练续跑还验证配置、数据统计和源码
 指纹，历史运行的续跑应使用生成原检查点的源码版本。
+
+## 论文同步位置
+
+- 第 17 页 Section 4.5 (2) 与 Table 7 说明 `w/o TAFF` 的解码器输入
+  为 `F_hyp`，模式为 `hyperbolic_hierarchy_only`。按论文宽度实例化后，
+  生成器有 15,698,935 个参数，比完整模型少 82,048 个 TAFF 参数。
+  表中质量指标须与该模式的正式运行和检查点对应。
+- 第 17 页 Section 4.5 (3) 与 Table 8 补充欧氏对照的 softmax 加权
+  算术均值和自顶向下门控线性插值。欧氏版与完整双曲版各有
+  15,780,983 个生成器参数。该表的无自适应融合对照仍采用
+  `hyperbolic_hierarchy_no_gate` 的等权平均。
+- 第 8 页 Section 3.3.2 将 TAFF 局部分支的拼接顺序写成
+  `[F_fg, F_bg]`。公式（14）–（19）对应现有 HHRM 实现。
+  第 13 页 Section 4.2 的精度说明可明确仿射层输出在 softmax 或 sigmoid
+  前转回几何 dtype。
 
 ## 图示与验证范围
 

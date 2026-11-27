@@ -3,6 +3,7 @@ model:
   name: rthgan_manuscript
   discriminator_channels: 64
   generator:
+    # Table 7 w/o TAFF uses --architecture-mode hyperbolic_hierarchy_only.
     architecture_mode: hyperbolic_hierarchy
     widths: [40, 80, 160, 320]
     depths: [2, 2, 6, 2]

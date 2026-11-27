@@ -24,12 +24,13 @@ def experiment_identity(config):
     if not explicit:
         return {"method": "rthgan_intensity_proxy" if intensity else "rthgan_manuscript",
                 "method_display_name": "RTH-GAN (JPEG intensity proxy)" if intensity else "RTH-GAN (manuscript implementation)"}
-    fusion = generator.get("fusion_variant", "full") if variant == "rgg" else "none"
+    bypass_taff = mode == "hyperbolic_hierarchy_only"
+    fusion = generator.get("fusion_variant", "full") if variant == "rgg" and not bypass_taff else "none"
     control = intensity_control(config) if intensity else "thermal_" + config["thermal"].get("weighting", "hcw")
     architecture = variant + ("_" + fusion if variant == "rgg" else "")
     if hierarchy:
         architecture = f"{variant}_{mode}"
-        if mode != "hyperbolic_hierarchy_no_gate" and gate_disabled:
+        if gate_disabled and not bypass_taff and mode != "hyperbolic_hierarchy_no_gate":
             architecture += "_fixed_fusion"
     rpa = generator.get("rpa_variant", "full")
     if variant == "rgg" and rpa != "full":

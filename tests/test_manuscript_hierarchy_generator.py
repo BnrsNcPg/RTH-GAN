@@ -61,7 +61,10 @@ def test_rgg_architecture_modes_keep_shape_frozen_priors_and_finite_backward(mod
     assert not model.retinex.training
     output.square().mean().backward()
     assert all(not p.requires_grad and p.grad is None for p in model.retinex.parameters())
-    for branch in (model.mask_head, model.semantic_logits, model.fusion, model.decoder):
+    branches = [model.mask_head, model.semantic_logits, model.decoder]
+    if hasattr(model, "fusion"):
+        branches.append(model.fusion)
+    for branch in branches:
         gradients = [p.grad for p in branch.parameters()]
         assert all(gradient is not None and torch.isfinite(gradient).all() for gradient in gradients)
         assert any(gradient.abs().sum() > 0 for gradient in gradients)
@@ -69,11 +72,15 @@ def test_rgg_architecture_modes_keep_shape_frozen_priors_and_finite_backward(mod
         assert "alpha" in details and "F_hyp" not in details
     else:
         spatial_shape = (shape[0], 8, shape[-2] // 2, shape[-1] // 2)
-        for name in ("F_fg", "F_bg", "F_loc", "F_hyp", "F_fuse"):
+        for name in ("F_fg", "F_bg", "F_hyp", "F_fuse"):
             assert details[name].shape == spatial_shape
             assert torch.isfinite(details[name]).all()
         assert details["node_embeddings"].shape == (shape[0], 7, 8)
-        assert (details["fusion_gate"] is None) == (mode == "hyperbolic_hierarchy_no_gate")
+        if mode == "hyperbolic_hierarchy_only":
+            assert "F_loc" not in details and "fusion_gate" not in details
+        else:
+            assert details["F_loc"].shape == spatial_shape and torch.isfinite(details["F_loc"]).all()
+            assert (details["fusion_gate"] is None) == (mode == "hyperbolic_hierarchy_no_gate")
         assert "alpha" not in details
         with torch.no_grad():
             torch.testing.assert_close(model(visible), output)
@@ -129,6 +136,37 @@ def test_legacy_weights_load_strictly_and_new_modes_reject_incompatible_architec
     restored.load_state_dict(hierarchy.state_dict(), strict=True)
     with torch.no_grad():
         torch.testing.assert_close(restored(visible), hierarchy(visible), atol=0, rtol=0)
+
+
+def test_hhrm_only_passes_the_spatial_readout_directly_to_the_decoder():
+    torch.manual_seed(31)
+    model = generator(architecture_mode="hyperbolic_hierarchy_only")
+    assert not hasattr(model, "fusion")
+    assert model.architecture_metadata()["decoder_feature_source"] == "F_hyp"
+    assert not model.architecture_metadata()["hierarchical_gate_enabled"]
+    readouts, decoder_inputs = [], []
+    with model.node_to_spatial.register_forward_hook(lambda _, __, result: readouts.append(result)), \
+            model.decoder.register_forward_pre_hook(lambda _, args: decoder_inputs.append(args[0])):
+        visible = torch.rand(1, 3, 32, 32)
+        output, details = model(visible, return_details=True)
+        with torch.no_grad():
+            torch.testing.assert_close(model(visible), output)
+    assert readouts[0] is decoder_inputs[0] is details["F_hyp"] is details["F_fuse"]
+    assert readouts[1] is decoder_inputs[1]
+
+    output.square().mean().backward()
+    for branch in (model.region_embedding, model.relation_model, model.node_to_spatial):
+        gradients = [parameter.grad for parameter in branch.parameters()]
+        assert all(gradient is not None and torch.isfinite(gradient).all() for gradient in gradients)
+        assert any(gradient.abs().sum() > 0 for gradient in gradients)
+
+    fixed_fusion = generator(architecture_mode="hyperbolic_hierarchy_no_gate")
+    with pytest.raises(RuntimeError, match="Checkpoint architecture is incompatible"):
+        model.load_state_dict(fixed_fusion.state_dict(), strict=False)
+    with pytest.raises(RuntimeError, match="Checkpoint architecture is incompatible"):
+        fixed_fusion.load_state_dict(model.state_dict(), strict=False)
+    with pytest.raises(ValueError, match="hyperbolic_hierarchy_only requires hierarchical_gate_enabled=false"):
+        generator(architecture_mode="hyperbolic_hierarchy_only", hierarchical_gate_enabled=True)
 
 
 def test_hierarchy_configuration_resolves_nodes_and_gate():

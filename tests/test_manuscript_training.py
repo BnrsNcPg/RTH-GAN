@@ -103,7 +103,7 @@ def test_trainer_checkpoint_restores_models_and_optimizer_state(trainer):
     assert len(trainer.optimizer_g.state) == len(restored.optimizer_g.state)
 
 
-@pytest.mark.parametrize("mode", ["legacy_radial", "hyperbolic_hierarchy"])
+@pytest.mark.parametrize("mode", ["legacy_radial", "hyperbolic_hierarchy", "hyperbolic_hierarchy_only"])
 def test_synthetic_end_to_end_training_resume_and_context_free_evaluation(tmp_path, mode):
     pytest.importorskip("rasterio")
     from scripts.smoke_rthgan_manuscript import run_smoke
@@ -116,6 +116,10 @@ def test_synthetic_end_to_end_training_resume_and_context_free_evaluation(tmp_pa
     assert state["training_git_commit"]
     assert result["architecture"] == state["architecture"]
     assert result["architecture"]["architecture_mode"] == mode
+    if mode == "hyperbolic_hierarchy_only":
+        assert result["architecture"]["decoder_feature_source"] == "F_hyp"
+        assert not result["architecture"]["hierarchical_gate_enabled"]
+        assert result["fusion_variant"] == "none"
     assert result["parameter_counts"]["generator"] > result["parameter_counts"]["generator_trainable"]
     provenance = json.loads((root / "run/provenance.json").read_text(encoding="utf-8"))
     assert provenance["architecture"] == state["architecture"]
@@ -179,3 +183,10 @@ def test_hierarchy_ablations_receive_distinct_result_identities():
                   for mode in ARCHITECTURE_MODES]
     assert len({identity["method"] for identity in identities}) == len(ARCHITECTURE_MODES)
     assert identities[0] == experiment_identity(base)
+    bypass = {"architecture_mode": "hyperbolic_hierarchy_only"}
+    implicit_bypass = experiment_identity(deep_merge(base, {"model": {"generator": bypass}}))
+    explicit_bypass = experiment_identity(deep_merge(
+        base, {"model": {"generator": {**bypass, "hierarchical_gate_enabled": False}}},
+    ))
+    assert implicit_bypass == explicit_bypass
+    assert implicit_bypass["fusion_variant"] == "none"
