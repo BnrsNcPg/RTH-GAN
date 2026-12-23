@@ -124,7 +124,7 @@ def read_jpeg_pair(row, manifest, *, verify_hashes=False):
 
 
 class JPEGIntensityDataset(Dataset):
-    def __init__(self, manifest, *, split, training=False, verify_hashes=True):
+    def __init__(self, manifest, *, split, training=False, verify_hashes=True, patch_size=None):
         self.manifest = Path(manifest)
         frame = load_jpeg_manifest(manifest)
         self.frame = frame.loc[frame.split.eq(split)].reset_index(drop=True)
@@ -137,6 +137,8 @@ class JPEGIntensityDataset(Dataset):
         if len(sizes) != 1:
             raise ValueError("JPEG split must have one shared native size")
         self.image_shape = next(iter(sizes))
+        if patch_size is not None and self.image_shape != (1, patch_size, patch_size):
+            raise ValueError(f"{split} JPEGs must retain the configured native {patch_size}x{patch_size} window")
         if "preparation_schema" in self.frame and self.image_shape != (1, 256, 256):
             raise ValueError("Prepared Landsat JPEG pixels must retain the declared 256x256 source window")
 

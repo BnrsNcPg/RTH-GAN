@@ -1,0 +1,18 @@
+protocol: manuscript_hhrm
+variants:
+  n:
+    model_variant: n
+    control: visual_only
+    pinn_epochs: 0
+  n_pinn:
+    model_variant: n_pinn
+    control: visual_only
+  rgg_visual:
+    model_variant: rgg
+    control: visual_only
+  uniform:
+    model_variant: rgg
+    control: uniform
+  full:
+    model_variant: rgg
+    control: hcw

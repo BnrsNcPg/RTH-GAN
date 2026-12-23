@@ -61,7 +61,8 @@ inspect the full-model configuration without starting training:
 python scripts/run_manuscript_ablation.py --dataset-config configs/dataset/landsat_jpeg.yaml --variant full --seed 42 --output-dir runs/rthgan_seed42 --dry-run
 ```
 
-Run the same command without `--dry-run` to train. The full preset uses separate
+Run the same command without `--dry-run` to train. The paper's default `full`
+preset uses HHRM, HCW and native 256×256 JPEG patches. It uses separate
 PINN pretraining, reconstruction/auxiliary warm-up, then adversarial training;
 the PINN remains frozen during generator training.
 
@@ -73,9 +74,9 @@ Quantitative training can use `train_rthgan.py` with explicit `--dataset-config`
 `--model-config`, `--train-config`, `--thermal-config`, and `--output-dir`.
 Fill physical normalization and sensor-response fields using actual data.
 
-The historical manuscript configurations select `legacy_radial`.
-`configs/model/rthgan_hyperbolic_hierarchy.yaml` selects the prospective HHRM
-model. Use `train_rthgan.py --architecture-mode` with the same dataset, training,
+The historical manuscript registries remain available with `--protocol-config`.
+`configs/model/rthgan_hyperbolic_hierarchy.yaml` defines the HHRM model.
+Use `train_rthgan.py --architecture-mode` with the same dataset, training,
 and thermal configurations to run the architecture controls. See the
 [HHRM technical notes](docs/hyperbolic_hierarchy_refactor.md) for commands and the
 comparison protocol.

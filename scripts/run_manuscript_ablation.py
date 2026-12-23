@@ -1,4 +1,4 @@
-"""Launch a resolved prospective JPEG ablation without altering historical runs."""
+"""Launch a resolved JPEG experiment for the HHRM manuscript."""
 from __future__ import annotations
 
 import argparse
@@ -16,8 +16,9 @@ from train_rthgan import run_training
 
 
 def build_config(dataset_config, variant, *, seed=42, smoke=False, device=None, protocol_config=None):
-    registry = read_yaml(protocol_config or ROOT / "configs/experiment/manuscript_definitions_v1.yaml")
-    if registry["protocol"] not in {"manuscript_definitions_v1", "manuscript_reproducibility_v2"}:
+    registry = read_yaml(protocol_config or ROOT / "configs/experiment/manuscript_hhrm.yaml")
+    protocol = registry["protocol"]
+    if protocol not in {"manuscript_definitions_v1", "manuscript_reproducibility_v2", "manuscript_hhrm"}:
         raise ValueError("Unsupported manuscript protocol")
     if variant not in registry["variants"]:
         raise ValueError(f"Unknown manuscript variant: {variant}")
@@ -27,8 +28,15 @@ def build_config(dataset_config, variant, *, seed=42, smoke=False, device=None, 
     dataset = read_yaml(dataset_config)
     if dataset.get("dataset", {}).get("input_mode") != "jpeg_intensity":
         raise ValueError("This protocol requires a jpeg_intensity dataset configuration")
-    config = deep_merge(dataset, read_yaml(ROOT / "configs/model/rthgan_manuscript.yaml"),
+    model_file = ("rthgan_hyperbolic_hierarchy.yaml" if protocol == "manuscript_hhrm"
+                  else "rthgan_manuscript.yaml")
+    config = deep_merge(dataset, read_yaml(ROOT / "configs/model" / model_file),
                         read_yaml(ROOT / "configs/train/manuscript_definitions_v1.yaml"))
+    if protocol == "manuscript_hhrm":
+        if spec["model_variant"] != "rgg":
+            config["model"]["generator"]["architecture_mode"] = "legacy_radial"
+        if not smoke:
+            config["dataset"]["patch_size"] = 256
     config = deep_merge(config, {"model": {"variant": spec["model_variant"],
         "baseline_generator": {"base_channels": 64, "guidance_scale": 0.1},
         "generator": {"fusion_variant": spec.get("fusion_variant", "full"), "attention_query_chunk_size": 64}}})
@@ -50,10 +58,10 @@ def build_config(dataset_config, variant, *, seed=42, smoke=False, device=None, 
     dataset_name = re.sub(r"[^A-Za-z0-9_-]+", "_", config["dataset"]["name"]).strip("_")
     if not dataset_name:
         raise ValueError("Dataset name must contain an ASCII letter or digit")
-    prefix = "manuscript_v1" if registry["protocol"] == "manuscript_definitions_v1" else registry["protocol"]
+    prefix = "manuscript_v1" if protocol == "manuscript_definitions_v1" else protocol
     config["experiment_name"] = f"{prefix}_{dataset_name}_{variant}_seed{seed}" + ("_smoke" if smoke else "")
     config["seed"] = seed
-    config["protocol"] = registry["protocol"]
+    config["protocol"] = protocol
     if device is not None:
         config["device"] = device
     return config
@@ -63,7 +71,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset-config", required=True, type=Path)
     parser.add_argument("--variant", required=True)
-    parser.add_argument("--protocol-config", type=Path, help="Optional prospective registry; default preserves v1")
+    parser.add_argument("--protocol-config", type=Path, help="Override the default HHRM manuscript registry")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--smoke", action="store_true", help="Reduced model, one batch per stage; never formal results")
     parser.add_argument("--device")

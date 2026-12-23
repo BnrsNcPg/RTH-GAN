@@ -45,6 +45,8 @@ def experiment_identity(config):
     if config.get("protocol") == "manuscript_reproducibility_v2":
         identity["method"] += "_repro_v2"
         identity["protocol"] = config["protocol"]
+    elif config.get("protocol") == "manuscript_hhrm":
+        identity["protocol"] = config["protocol"]
     return identity
 
 

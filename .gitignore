@@ -42,6 +42,7 @@
 !/configs/dataset/landsat_quality_template.yaml
 !/configs/evaluation/default.yaml
 !/configs/experiment/manuscript_definitions_v1.yaml
+!/configs/experiment/manuscript_hhrm.yaml
 !/configs/experiment/manuscript_reproducibility_v2.yaml
 !/configs/methods/rthgan_manuscript.yaml
 !/configs/model/rthgan_manuscript.yaml

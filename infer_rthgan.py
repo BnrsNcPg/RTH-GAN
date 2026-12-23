@@ -37,7 +37,7 @@ def run_inference(checkpoint, manifest, output_dir, *, split="test", device="cpu
     if intensity:
         if file_sha256(manifest) != state["statistics"]["manifest_sha256"]:
             raise ValueError("JPEG evaluation manifest must match the training snapshot")
-        dataset = JPEGIntensityDataset(manifest, split=split)
+        dataset = JPEGIntensityDataset(manifest, split=split, patch_size=state["config"]["dataset"].get("patch_size"))
     else:
         dataset = LandsatPairedDataset(manifest, state["statistics"], split=split, require_context=False)
     dataset_name = state["statistics"]["dataset" if intensity else "sensor"]

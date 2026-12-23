@@ -82,8 +82,9 @@ def run_training(config, output_dir, *, resume=None):
         statistics = {"schema_version": 1, "data_domain": "jpeg_intensity", "physical_interpretation": False,
             "dataset": config["dataset"]["name"], "manifest_sha256": file_sha256(manifest),
             "visible_mapping": "uint8 / 255", "infrared_mapping": "uint8 / 127.5 - 1"}
-        dataset = JPEGIntensityDataset(manifest, split="train", training=True)
-        validation = JPEGIntensityDataset(manifest, split="val")
+        patch_size = config["dataset"].get("patch_size")
+        dataset = JPEGIntensityDataset(manifest, split="train", training=True, patch_size=patch_size)
+        validation = JPEGIntensityDataset(manifest, split="val", patch_size=patch_size)
         if "preparation_schema" in dataset.frame:
             reference = Path(dataset.frame.preparation_report.iloc[0])
             preparation_report = reference if reference.is_absolute() else manifest.resolve().parent / reference

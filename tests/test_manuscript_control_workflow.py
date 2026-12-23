@@ -12,6 +12,7 @@ from experiment_utils import deep_merge, file_sha256, read_yaml
 from infer_rthgan import run_inference
 from manuscript_protocol import experiment_identity, checkpoint_metadata, training_objectives
 from manuscript_training import ManuscriptTrainer
+from models.manuscript_ablation import build_manuscript_generator
 from scripts.run_manuscript_ablation import build_config
 from train_rthgan import run_training
 
@@ -53,19 +54,35 @@ def jpeg_manifest(tmp_path, size):
 def test_registry_resolves_nine_distinct_architecture_and_loss_identities(tmp_path):
     dataset = tmp_path / "dataset.yaml"
     dataset.write_text("dataset:\n  name: synthetic\n  input_mode: jpeg_intensity\n  manifest: nonexistent.csv\n")
-    registry = read_yaml("configs/experiment/manuscript_definitions_v1.yaml")
-    configs = [build_config(dataset, variant, seed=123) for variant in registry["variants"]]
+    legacy_registry = "configs/experiment/manuscript_definitions_v1.yaml"
+    registry = read_yaml(legacy_registry)
+    configs = [build_config(dataset, variant, seed=123, protocol_config=legacy_registry)
+               for variant in registry["variants"]]
     identities = [experiment_identity(config)["method"] for config in configs]
     assert len(set(identities)) == len(configs) == 9
     assert all(config["seed"] == 123 and config["training"]["max_batches"] is None for config in configs)
     assert configs[0]["training"]["pinn_epochs"] == 0
     assert all(config["model"]["baseline_generator"]["base_channels"] == 64 for config in configs)
     for variant in registry["variants"]:
-        smoke = build_config(dataset, variant, smoke=True)
+        smoke = build_config(dataset, variant, smoke=True, protocol_config=legacy_registry)
         assert smoke["training"]["max_batches"] == 1
         assert smoke["training"]["pinn_epochs"] == (0 if variant == "n" else 1)
     with pytest.raises(ValueError, match="Unknown manuscript variant"):
         build_config(dataset, "typo")
+
+
+def test_default_full_resolves_to_the_paper_hhrm_model(tmp_path):
+    dataset = tmp_path / "dataset.yaml"
+    dataset.write_text("dataset:\n  name: synthetic\n  input_mode: jpeg_intensity\n  manifest: unused.csv\n")
+    full = build_config(dataset, "full", seed=2026)
+    assert full["dataset"]["patch_size"] == 256
+    assert full["seed"] == 2026
+    assert tuple(full["training"][f"{phase}_epochs"] for phase in ("pinn", "warmup", "adversarial")) == (50, 20, 180)
+    assert full["training"]["max_batches"] is None
+    assert training_objectives(full)["stage_i"]["objective"] == "l1+hcw"
+    assert build_manuscript_generator(full["model"]).architecture_metadata()["architecture_mode"] == "hyperbolic_hierarchy"
+    baseline = build_config(dataset, "n", smoke=True)
+    assert build_manuscript_generator(baseline["model"]).retinex is None
 
 
 @pytest.mark.parametrize("control", ["visual_only", "uniform", "clipping_matched_l1", "hcw"])
@@ -161,7 +178,7 @@ V2_REGISTRY = "configs/experiment/manuscript_reproducibility_v2.yaml"
 def test_v2_registry_preserves_v1_and_declares_distinct_rpa_and_loss_identities(tmp_path):
     dataset = tmp_path / "dataset.yaml"
     dataset.write_text("dataset:\n  name: synthetic_v2\n  input_mode: jpeg_intensity\n  manifest: missing.csv\n")
-    old = build_config(dataset, "full")
+    old = build_config(dataset, "full", protocol_config="configs/experiment/manuscript_definitions_v1.yaml")
     assert old["experiment_name"] == "manuscript_v1_synthetic_v2_full_seed42"
     assert experiment_identity(old)["method"] == "rthgan_jpeg_rgg_full_hcw"
     variants = read_yaml(V2_REGISTRY)["variants"]
