@@ -78,6 +78,9 @@ def profile_identity(generator, method):
     architecture = metadata()
     mode = architecture["architecture_mode"]
     name = method if mode == "legacy_radial" else f"{method}_{mode}"
+    for key in ("ig_sagn_variant", "mask_head_variant"):
+        if key in architecture:
+            name += f"_{key.removesuffix('_variant')}_{architecture[key]}"
     return name, architecture
 
 

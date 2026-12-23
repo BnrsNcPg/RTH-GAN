@@ -119,10 +119,13 @@ class HierarchicalFeatureFusion(nn.Module):
         self.euclidean = nn.Sequential(nn.Conv2d(2 * channels, channels, 3, padding=1), nn.GELU())
         self.gate = nn.Conv2d(2 * channels, channels, 1) if gate_enabled else None
 
-    def forward(self, foreground, background, hierarchical, *, return_details=False):
+    def local_features(self, foreground, background):
         if foreground.ndim != 4 or foreground.shape != background.shape:
             raise ValueError("Foreground/background fields must have matching BCHW shapes")
-        local = self.euclidean(torch.cat([foreground, background], dim=1))
+        return self.euclidean(torch.cat([foreground, background], dim=1))
+
+    def forward(self, foreground, background, hierarchical, *, return_details=False):
+        local = self.local_features(foreground, background)
         # The late-placement control builds its region nodes from this local feature.
         if callable(hierarchical):
             hierarchical = hierarchical(local)

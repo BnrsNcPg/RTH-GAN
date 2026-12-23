@@ -42,6 +42,7 @@ def build_config(dataset_config, variant, *, seed=42, smoke=False, device=None, 
         "generator": {"fusion_variant": spec.get("fusion_variant", "full"), "attention_query_chunk_size": 64}}})
     if "rpa_variant" in spec:
         config["model"]["generator"]["rpa_variant"] = spec["rpa_variant"]
+    config["model"]["generator"].update(spec.get("generator", {}))
     if "stage_i_objective" in spec:
         config["training"]["stage_i_objective"] = spec["stage_i_objective"]
     if smoke:

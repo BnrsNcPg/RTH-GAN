@@ -16,3 +16,35 @@ variants:
   full:
     model_variant: rgg
     control: hcw
+  without_ig_sagn:
+    model_variant: rgg
+    generator: {ig_sagn_variant: uniform}
+    control: hcw
+  without_rpa:
+    model_variant: rgg
+    rpa_variant: plain_skip
+    control: hcw
+  plain_mask_head:
+    model_variant: rgg
+    generator: {mask_head_variant: plain}
+    control: hcw
+  without_hhrm:
+    model_variant: rgg
+    generator: {architecture_mode: flat_region_readout}
+    control: hcw
+  without_taff:
+    model_variant: rgg
+    generator: {architecture_mode: hyperbolic_hierarchy_only}
+    control: hcw
+  local_only:
+    model_variant: rgg
+    generator: {architecture_mode: local_branch_only}
+    control: hcw
+  euclidean_hierarchy:
+    model_variant: rgg
+    generator: {architecture_mode: euclidean_hierarchy}
+    control: hcw
+  without_adaptive_fusion:
+    model_variant: rgg
+    generator: {architecture_mode: hyperbolic_hierarchy_no_gate}
+    control: hcw

@@ -25,19 +25,26 @@ def experiment_identity(config):
         return {"method": "rthgan_intensity_proxy" if intensity else "rthgan_manuscript",
                 "method_display_name": "RTH-GAN (JPEG intensity proxy)" if intensity else "RTH-GAN (manuscript implementation)"}
     bypass_taff = mode == "hyperbolic_hierarchy_only"
+    local_only = mode == "local_branch_only"
     fusion = generator.get("fusion_variant", "full") if variant == "rgg" and not bypass_taff else "none"
+    if local_only:
+        fusion = "local_only"
     control = intensity_control(config) if intensity else "thermal_" + config["thermal"].get("weighting", "hcw")
     architecture = variant + ("_" + fusion if variant == "rgg" else "")
     if hierarchy:
         architecture = f"{variant}_{mode}"
-        if gate_disabled and not bypass_taff and mode != "hyperbolic_hierarchy_no_gate":
+        if gate_disabled and not (bypass_taff or local_only) and mode != "hyperbolic_hierarchy_no_gate":
             architecture += "_fixed_fusion"
     rpa = generator.get("rpa_variant", "full")
     if variant == "rgg" and rpa != "full":
         architecture += "_" + rpa
+    controls = {key: generator[key] for key in ("ig_sagn_variant", "mask_head_variant")
+                if variant == "rgg" and generator.get(key, "full") != "full"}
+    for key, choice in controls.items():
+        architecture += f"_{key.removesuffix('_variant')}_{choice}"
     identity = {"method": f"rthgan_{'jpeg' if intensity else 'quantitative'}_{architecture}_{control}",
             "method_display_name": f"{architecture} / {control}",
-            "generator_variant": variant, "fusion_variant": fusion, "auxiliary_control": control}
+            "generator_variant": variant, "fusion_variant": fusion, "auxiliary_control": control, **controls}
     if hierarchy:
         identity["architecture_mode"] = mode
     if "rpa_variant" in generator:

@@ -72,18 +72,63 @@ def test_rgg_architecture_modes_keep_shape_frozen_priors_and_finite_backward(mod
         assert "alpha" in details and "F_hyp" not in details
     else:
         spatial_shape = (shape[0], 8, shape[-2] // 2, shape[-1] // 2)
-        for name in ("F_fg", "F_bg", "F_hyp", "F_fuse"):
+        fields = ("F_fg", "F_bg", "F_fuse", "F_loc" if mode == "local_branch_only" else "F_hyp")
+        for name in fields:
             assert details[name].shape == spatial_shape
             assert torch.isfinite(details[name]).all()
-        assert details["node_embeddings"].shape == (shape[0], 7, 8)
+        if mode == "local_branch_only":
+            assert "node_embeddings" not in details and details["F_fuse"] is details["F_loc"]
+        else:
+            assert details["node_embeddings"].shape == (shape[0], 7, 8)
         if mode == "hyperbolic_hierarchy_only":
             assert "F_loc" not in details and "fusion_gate" not in details
-        else:
+        elif mode != "local_branch_only":
             assert details["F_loc"].shape == spatial_shape and torch.isfinite(details["F_loc"]).all()
             assert (details["fusion_gate"] is None) == (mode == "hyperbolic_hierarchy_no_gate")
         assert "alpha" not in details
         with torch.no_grad():
             torch.testing.assert_close(model(visible), output)
+
+
+@pytest.mark.parametrize("variant", ["without_ig_sagn", "plain_mask_head", "without_hhrm", "local_only"])
+def test_new_paper_controls_use_the_declared_features(tmp_path, variant):
+    from scripts.run_manuscript_ablation import build_config
+
+    dataset = tmp_path / "dataset.yaml"
+    dataset.write_text("dataset:\n  name: synthetic\n  input_mode: jpeg_intensity\n  manifest: unused.csv\n")
+    config = build_config(dataset, variant, smoke=True)
+    model = build_manuscript_generator(config["model"])
+    decoder_inputs, mask_logits = [], []
+    with model.decoder.register_forward_pre_hook(lambda _, args: decoder_inputs.append(args[0])), \
+            model.mask_head.register_forward_hook(lambda _, __, output: mask_logits.append(output)):
+        generated, details = model(torch.rand(1, 3, 32, 32), return_details=True)
+    assert generated.shape == (1, 1, 32, 32)
+    if variant == "without_ig_sagn":
+        assert not hasattr(model, "illumination_encoder") and not hasattr(model, "semantic_logits")
+        torch.testing.assert_close(details["attention"], torch.full_like(details["attention"], 1 / 3))
+        assert "scene_root" in details and details["fusion_gate"] is not None
+    elif variant == "plain_mask_head":
+        assert not hasattr(model, "mask_decoder")
+        assert model.mask_head.kernel_size == (1, 1)
+        expected = F.interpolate(mask_logits[0], scale_factor=2, mode="bilinear", align_corners=False).tanh()
+        torch.testing.assert_close(details["masks"], expected)
+        assert "scene_root" in details and details["fusion_gate"] is not None
+    elif variant == "without_hhrm":
+        assert not hasattr(model, "relation_model") and "scene_root" not in details
+        assert details["updated_node_embeddings"] is details["node_embeddings"]
+        expected = model.node_to_spatial(details["node_embeddings"], details["spatial_weights"])
+        torch.testing.assert_close(details["F_hyp"], expected)
+        assert details["fusion_gate"] is not None
+    else:
+        assert not hasattr(model, "region_embedding") and model.fusion.gate is None
+        assert decoder_inputs[0] is details["F_loc"]
+
+    generated.square().mean().backward()
+    assert all(parameter.grad is not None and torch.isfinite(parameter.grad).all()
+               for parameter in model.parameters() if parameter.requires_grad)
+    full = build_manuscript_generator(build_config(dataset, "full", smoke=True)["model"])
+    with pytest.raises(RuntimeError, match="Checkpoint architecture is incompatible"):
+        model.load_state_dict(full.state_dict(), strict=False)
 
 
 @pytest.mark.parametrize("mode", ["hyperbolic_hierarchy", "hyperbolic_hierarchy_late"])

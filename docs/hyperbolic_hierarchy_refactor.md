@@ -172,6 +172,8 @@ PixelShuffle(2)、GELU、3×3 卷积和 Tanh。无融合门控对照取两分支
 | hyperbolic_hierarchy | F_vis | 完整双曲树与自适应 TAFF |
 | hyperbolic_hierarchy_late | F_loc | TAFF 先构造局部图，再由同一关系模块池化并融合，因而同时改变池化来源与位置 |
 | hyperbolic_hierarchy_only | F_vis | 完整双曲树，解码器直接接收 F_hyp，省去局部卷积与融合门控 |
+| flat_region_readout | F_vis | 每个叶使用投影后的原始 z_i 直接恢复空间场，随后做自适应融合 |
+| local_branch_only | 原始 F_fg / F_bg | 以新 TAFF 的局部卷积及 GELU 生成 F_loc，直接送入解码器 |
 
 欧氏树、完整双曲树和晚置树的模块参数量一致。关闭 TAFF 门控或
 跳过树消息时省去对应参数。对比时使用同一 manifest、归一化、种子、
@@ -217,6 +219,31 @@ L_adv+λ₁L1+λ₂HAC。最佳检查点仍按验证集 L1 选择。推理按检
 指纹，历史运行的续跑应使用生成原检查点的源码版本。
 
 ## 论文同步位置
+
+论文启动器默认使用 `configs/experiment/manuscript_hhrm.yaml`。正式运行
+要求原生 256×256 图像，使用论文对应的固定清单与种子 42、123、2026。
+给定已有 JPEG 清单后，Table 7 和 Table 8 共用以下训练入口。
+
+```bash
+python scripts/run_manuscript_ablation.py --dataset-config configs/dataset/landsat_jpeg.yaml --variant without_hhrm --seed 42 --output-dir runs/landsat7_without_hhrm_seed42 --dry-run
+```
+
+| 论文行 | `--variant` | 特征路径 |
+|---|---|---|
+| Full RTH-GAN | `full` | 完整 HHRM 与自适应 TAFF |
+| Table 7 w/o IG-SAGN | `without_ig_sagn` | 前景注意力固定为 1/N |
+| Table 7 w/o RPA | `without_rpa` | 以普通跳接融合替代 RPA |
+| Table 7 plain mask head | `plain_mask_head` | RPA 后用 1×1 卷积、双线性上采样和 Tanh 预测掩码 |
+| Table 7 w/o HHRM | `without_hhrm` | 将 z_i 直接用于空间读出并保留 TAFF |
+| Table 7 w/o TAFF | `without_taff` | F_hyp 直接进入解码器 |
+| Table 8 Local branch only | `local_only` | F_loc 直接进入解码器 |
+| Table 8 Euclidean hierarchy | `euclidean_hierarchy` | 欧氏层次与自适应 TAFF |
+| Table 8 w/o adaptive fusion | `without_adaptive_fusion` | (F_loc + F_hyp)/2 进入解码器 |
+
+把示例中的数据配置指向论文的 Landsat-7 清单，逐行检查 dry-run，
+再去掉该标志开始正式训练。JPEG 评估统一使用已保存 PNG 解码为灰度
+后除以 255 的输入口径。已有 PNG 可以通过 `scripts/evaluate_manuscript_png.py`
+直接重算，结果记录 `evaluation_input: decoded_8bit_grayscale_png`。
 
 - 第 17 页 Section 4.5 (2) 与 Table 7 说明 `w/o TAFF` 的解码器输入
   为 `F_hyp`，模式为 `hyperbolic_hierarchy_only`。按论文宽度实例化后，

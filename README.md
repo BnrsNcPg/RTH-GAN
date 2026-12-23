@@ -83,6 +83,7 @@ Fill physical normalization and sensor-response fields using actual data.
 
 The historical manuscript registries remain available with `--protocol-config`.
 `configs/model/rthgan_hyperbolic_hierarchy.yaml` defines the HHRM model.
+The paper registry exposes the Table 7 and Table 8 rows as `--variant` values.
 Use `train_rthgan.py --architecture-mode` with the same dataset, training,
 and thermal configurations to run the architecture controls. See the
 [HHRM technical notes](docs/hyperbolic_hierarchy_refactor.md) for commands and the

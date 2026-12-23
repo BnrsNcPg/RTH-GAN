@@ -29,6 +29,8 @@ ARCHITECTURE_MODES = (
     "hyperbolic_hierarchy",
     "hyperbolic_hierarchy_late",
     "hyperbolic_hierarchy_only",
+    "flat_region_readout",
+    "local_branch_only",
 )
 
 # Persist the identities of new architectures independently of configuration
@@ -40,6 +42,8 @@ _HIERARCHY_STATE_CODES = {
     "hyperbolic_hierarchy": 8,
     "hyperbolic_hierarchy_late": 10,
     "hyperbolic_hierarchy_only": 12,
+    "flat_region_readout": 14,
+    "local_branch_only": 16,
 }
 
 
@@ -195,7 +199,7 @@ class RetinexGuidedHyperbolicGenerator(nn.Module):
                  architecture_mode="legacy_radial", hyperbolic_curvature=None,
                  hyperbolic_embedding_dim=None, num_fg_nodes=None, num_bg_nodes=4,
                  hierarchy_depth=3, frechet_iterations=4, node_pool_temperature=4.,
-                 hierarchical_gate_enabled=None):
+                 hierarchical_gate_enabled=None, ig_sagn_variant="full", mask_head_variant="full"):
         super().__init__()
         if architecture_mode not in ARCHITECTURE_MODES:
             raise ValueError(f"architecture_mode must be one of {', '.join(ARCHITECTURE_MODES)}")
@@ -214,6 +218,12 @@ class RetinexGuidedHyperbolicGenerator(nn.Module):
         if rpa_variant not in {"full", "plain_skip"}:
             raise ValueError("RPA variant must be full or plain_skip")
         legacy = architecture_mode == "legacy_radial"
+        if ig_sagn_variant not in {"full", "uniform"} or mask_head_variant not in {"full", "plain"}:
+            raise ValueError("IG-SAGN must be full or uniform and mask head must be full or plain")
+        uniform_attention = ig_sagn_variant == "uniform"
+        plain_mask_head = mask_head_variant == "plain"
+        if legacy and (uniform_attention or plain_mask_head):
+            raise ValueError("The manuscript IG-SAGN and mask head controls require a nonlegacy architecture")
         if not legacy and fusion_variant != "full":
             raise ValueError("fusion_variant applies only to legacy_radial")
         if type(hierarchy_depth) is not int or hierarchy_depth != 3:
@@ -221,76 +231,97 @@ class RetinexGuidedHyperbolicGenerator(nn.Module):
         if hierarchical_gate_enabled is not None and type(hierarchical_gate_enabled) is not bool:
             raise ValueError("hierarchical_gate_enabled must be boolean")
         bypass_taff = architecture_mode == "hyperbolic_hierarchy_only"
-        without_gate = bypass_taff or architecture_mode == "hyperbolic_hierarchy_no_gate"
+        local_only = architecture_mode == "local_branch_only"
+        without_gate = bypass_taff or local_only or architecture_mode == "hyperbolic_hierarchy_no_gate"
         if without_gate and hierarchical_gate_enabled is True:
             raise ValueError(f"{architecture_mode} requires hierarchical_gate_enabled=false")
         gate_enabled = not (legacy or without_gate) and hierarchical_gate_enabled is not False
         if architecture_mode == "hyperbolic_hierarchy" and not gate_enabled:
             architecture_mode = "hyperbolic_hierarchy_no_gate"
-        hyperbolic = not legacy and architecture_mode != "euclidean_hierarchy"
-        hierarchy = not legacy and architecture_mode != "hyperbolic_no_hierarchy"
+        use_regions = not (legacy or local_only)
+        use_relations = use_regions and architecture_mode != "flat_region_readout"
+        hyperbolic = use_relations and architecture_mode != "euclidean_hierarchy"
+        hierarchy = use_relations and architecture_mode != "hyperbolic_no_hierarchy"
         embedding_dim = feature_channels if hyperbolic_embedding_dim is None else hyperbolic_embedding_dim
         curvature = curvature if hyperbolic_curvature is None else hyperbolic_curvature
         self.architecture_mode = architecture_mode
         self.rpa_variant = rpa_variant
+        self.ig_sagn_variant = ig_sagn_variant
+        self.mask_head_variant = mask_head_variant
         self.retinex = ManuscriptRetinex(pinn)
         self.visible_encoder = FeaturePyramid(3, widths, depths)
-        self.illumination_encoder = FeaturePyramid(1, widths, depths)
+        if not uniform_attention:
+            self.illumination_encoder = FeaturePyramid(1, widths, depths)
         self.reflectance_encoder = FeaturePyramid(3, widths, depths)
-        self.illumination_attention = nn.ModuleList([IlluminationGatedAttention(width) for width in widths])
-        self.scale_projections = nn.ModuleList([nn.Conv2d(width, feature_channels, 1) for width in widths])
-        self.semantic_context = AtrousContext(feature_channels)
-        self.semantic_merge = nn.Conv2d(4 * feature_channels, feature_channels, 1)
-        self.semantic_logits = nn.Conv2d(feature_channels, masks, 1)
+        if not uniform_attention:
+            self.illumination_attention = nn.ModuleList([IlluminationGatedAttention(width) for width in widths])
+            self.scale_projections = nn.ModuleList([nn.Conv2d(width, feature_channels, 1) for width in widths])
+            self.semantic_context = AtrousContext(feature_channels)
+            self.semantic_merge = nn.Conv2d(4 * feature_channels, feature_channels, 1)
+            self.semantic_logits = nn.Conv2d(feature_channels, masks, 1)
         self.rpa = nn.ModuleList([
             ReflectancePriorAttention(widths[i+1], widths[i], attention_heads, attention_query_chunk_size)
             if rpa_variant == "full" else PlainSkipFusion(widths[i+1], widths[i])
             for i in range(3)])
-        self.mask_decoder = nn.ModuleList([ConvNeXtV2Block(widths[i]) for i in range(3)])
-        self.mask_head = nn.ConvTranspose2d(widths[0], masks + 1, 4, stride=2, padding=1)
+        if plain_mask_head:
+            self.mask_head = nn.Conv2d(widths[0], masks + 1, 1)
+        else:
+            self.mask_decoder = nn.ModuleList([ConvNeXtV2Block(widths[i]) for i in range(3)])
+            self.mask_head = nn.ConvTranspose2d(widths[0], masks + 1, 4, stride=2, padding=1)
         self.visible_projection = nn.Conv2d(widths[0], feature_channels, 1)
         if legacy:
             self.fusion = GeodesicDualSpaceFusion(feature_channels, curvature=curvature, tangent_bound=tangent_bound,
                                                  variant=fusion_variant)
         else:
-            self.region_embedding = MaskGuidedRegionEmbedding(
-                feature_channels, embedding_dim, masks, num_bg_nodes, temperature=node_pool_temperature,
-            )
-            self.relation_model = HyperbolicHierarchicalRelationModeling(
-                embedding_dim, masks, num_bg_nodes, curvature=curvature, tangent_bound=tangent_bound,
-                frechet_iterations=frechet_iterations, geometry="hyperbolic" if hyperbolic else "euclidean",
-                hierarchy_enabled=hierarchy,
-            )
-            self.node_to_spatial = NodeToSpatialProjection(embedding_dim, feature_channels)
+            if use_regions:
+                self.region_embedding = MaskGuidedRegionEmbedding(
+                    feature_channels, embedding_dim, masks, num_bg_nodes, temperature=node_pool_temperature,
+                )
+                if use_relations:
+                    self.relation_model = HyperbolicHierarchicalRelationModeling(
+                        embedding_dim, masks, num_bg_nodes, curvature=curvature, tangent_bound=tangent_bound,
+                        frechet_iterations=frechet_iterations, geometry="hyperbolic" if hyperbolic else "euclidean",
+                        hierarchy_enabled=hierarchy,
+                    )
+                self.node_to_spatial = NodeToSpatialProjection(embedding_dim, feature_channels)
             if not bypass_taff:
                 self.fusion = HierarchicalFeatureFusion(feature_channels, gate_enabled=gate_enabled)
-            self.register_buffer("_hierarchy_state_code", torch.tensor(
-                _HIERARCHY_STATE_CODES[architecture_mode] + int(gate_enabled), dtype=torch.int64,
-            ))
+            # High bits identify the component controls without renumbering old checkpoints.
+            state_code = _HIERARCHY_STATE_CODES[architecture_mode] + int(gate_enabled)
+            state_code += 32 * int(uniform_attention) + 64 * int(plain_mask_head)
+            self.register_buffer("_hierarchy_state_code", torch.tensor(state_code, dtype=torch.int64))
         self.decoder = nn.Sequential(ConvNeXtV2Block(feature_channels), nn.Conv2d(feature_channels, 4 * feature_channels, 1),
             nn.PixelShuffle(2), nn.GELU(), nn.Conv2d(feature_channels, 1, 3, padding=1), nn.Tanh())
-        num_regions = 0 if legacy else masks + num_bg_nodes
+        num_regions = masks + num_bg_nodes if use_regions else 0
         region_source = "F_loc" if architecture_mode == "hyperbolic_hierarchy_late" else "F_vis"
         self._architecture_metadata = {
             "architecture_mode": architecture_mode,
             "feature_channels": feature_channels,
             "num_foreground_masks": masks,
-            "hyperbolic_embedding_dim": None if legacy else embedding_dim,
-            "num_fg_nodes": 0 if legacy else masks,
-            "num_bg_nodes": 0 if legacy else num_bg_nodes,
+            "hyperbolic_embedding_dim": embedding_dim if use_regions else None,
+            "num_fg_nodes": masks if use_regions else 0,
+            "num_bg_nodes": num_bg_nodes if use_regions else 0,
             "num_region_nodes": num_regions,
             "num_hyperbolic_nodes": num_regions + (3 if hierarchy else 0) if hyperbolic else 0,
             "hierarchy_depth": hierarchy_depth if hierarchy else 0,
             "frechet_iterations": frechet_iterations if hyperbolic and hierarchy else 0,
             "hyperbolic_curvature": float(curvature) if legacy or hyperbolic else None,
-            "node_tangent_bound": float(tangent_bound) if not legacy else None,
-            "node_tangent_max_norm": float(tangent_bound) / math.sqrt(curvature) if not legacy else None,
-            "node_pool_temperature": float(node_pool_temperature) if not legacy else None,
+            "node_tangent_bound": float(tangent_bound) if use_relations else None,
+            "node_tangent_max_norm": float(tangent_bound) / math.sqrt(curvature) if use_relations else None,
+            "node_pool_temperature": float(node_pool_temperature) if use_regions else None,
             "hierarchical_gate_enabled": gate_enabled,
-            "region_feature_source": None if legacy else region_source,
+            "region_feature_source": region_source if use_regions else None,
         }
         if bypass_taff:
             self._architecture_metadata["decoder_feature_source"] = "F_hyp"
+        if local_only:
+            self._architecture_metadata["decoder_feature_source"] = "F_loc"
+        if architecture_mode == "flat_region_readout":
+            self._architecture_metadata["spatial_readout_source"] = "region_embeddings"
+        if uniform_attention:
+            self._architecture_metadata["ig_sagn_variant"] = ig_sagn_variant
+        if plain_mask_head:
+            self._architecture_metadata["mask_head_variant"] = mask_head_variant
         self.freeze_retinex()
 
     def architecture_metadata(self):
@@ -325,15 +356,30 @@ class RetinexGuidedHyperbolicGenerator(nn.Module):
     def _hierarchical_features(self, features, masks, attention, details):
         regions = self.region_embedding(features, masks[:, :-1], masks[:, -1:], attention,
                                         return_details=details is not None)
-        if details is None:
-            embeddings, spatial_weights = regions
+        embeddings, spatial_weights = regions[:2]
+        if self.architecture_mode == "flat_region_readout":
+            updated, relations = embeddings, {}
+        elif details is None:
             updated = self.relation_model(embeddings)
         else:
-            embeddings, spatial_weights, pooling = regions
             updated, relations = self.relation_model(embeddings, return_details=True)
-            details.update(pooling, **relations, node_embeddings=embeddings,
+        if details is not None:
+            details.update(regions[2], **relations, node_embeddings=embeddings,
                            updated_node_embeddings=updated, spatial_weights=spatial_weights)
         return self.node_to_spatial(updated, spatial_weights)
+
+    def _semantic_attention(self, visible_features, illumination, masks):
+        if self.ig_sagn_variant == "uniform":
+            foreground = masks[:, :-1]
+            return torch.full_like(foreground, 1 / foreground.shape[1])
+        illumination_features = self.illumination_encoder(illumination)
+        size = visible_features[0].shape[-2:]
+        semantic = [F.interpolate(projection(attention(v, light)), size=size, mode="bilinear", align_corners=False)
+            for projection, attention, v, light in zip(self.scale_projections, self.illumination_attention,
+                                                       visible_features, illumination_features)]
+        semantic = self.semantic_context(self.semantic_merge(torch.cat(semantic, dim=1)))
+        return F.interpolate(self.semantic_logits(semantic), size=masks.shape[-2:], mode="bilinear",
+                             align_corners=False).softmax(dim=1)
 
     def forward(self, visible, *, return_details=False):
         if visible.ndim != 4 or visible.shape[1] != 3 or min(visible.shape[-2:]) < 32 or any(size % 32 for size in visible.shape[-2:]):
@@ -343,17 +389,17 @@ class RetinexGuidedHyperbolicGenerator(nn.Module):
         with torch.no_grad():
             priors = self.retinex(visible)
         visible_features = self.visible_encoder(visible)
-        illumination_features = self.illumination_encoder(priors.illumination)
         reflectance_features = self.reflectance_encoder(priors.reflectance)
-        size = visible_features[0].shape[-2:]
-        semantic = [F.interpolate(projection(attention(v, illumination)), size=size, mode="bilinear", align_corners=False)
-            for projection, attention, v, illumination in zip(self.scale_projections, self.illumination_attention, visible_features, illumination_features)]
-        semantic = self.semantic_context(self.semantic_merge(torch.cat(semantic, dim=1)))
         decoded = visible_features[-1] + reflectance_features[-1]
         for index in (2, 1, 0):
-            decoded = self.mask_decoder[index](self.rpa[index](decoded, visible_features[index], reflectance_features[index]))
-        masks = self.mask_head(decoded).tanh()
-        attention = F.interpolate(self.semantic_logits(semantic), size=masks.shape[-2:], mode="bilinear", align_corners=False).softmax(dim=1)
+            decoded = self.rpa[index](decoded, visible_features[index], reflectance_features[index])
+            if self.mask_head_variant == "full":
+                decoded = self.mask_decoder[index](decoded)
+        masks = self.mask_head(decoded)
+        if self.mask_head_variant == "plain":
+            masks = F.interpolate(masks, scale_factor=2, mode="bilinear", align_corners=False)
+        masks = masks.tanh()
+        attention = self._semantic_attention(visible_features, priors.illumination, masks)
         features = F.interpolate(self.visible_projection(visible_features[0]), size=masks.shape[-2:], mode="bilinear", align_corners=False)
         foreground = features * (masks[:, :-1] * attention).sum(dim=1, keepdim=True)
         background = features * masks[:, -1:]
@@ -364,6 +410,9 @@ class RetinexGuidedHyperbolicGenerator(nn.Module):
         elif self.architecture_mode == "hyperbolic_hierarchy_only":
             spatial_readout = self._hierarchical_features(features, masks, attention, details)
             fusion = (spatial_readout, {"F_hyp": spatial_readout}) if return_details else spatial_readout
+        elif self.architecture_mode == "local_branch_only":
+            local = self.fusion.local_features(foreground, background)
+            fusion = (local, {"F_loc": local}) if return_details else local
         else:
             if self.architecture_mode == "hyperbolic_hierarchy_late":
                 def hierarchical(local):

@@ -85,6 +85,24 @@ def test_default_full_resolves_to_the_paper_hhrm_model(tmp_path):
     assert build_manuscript_generator(full["model"]).architecture_metadata()["architecture_mode"] == "hyperbolic_hierarchy"
     baseline = build_config(dataset, "n", smoke=True)
     assert build_manuscript_generator(baseline["model"]).retinex is None
+    registry = read_yaml("configs/experiment/manuscript_hhrm.yaml")
+    variants = [build_config(dataset, variant, seed=123) for variant in registry["variants"]]
+    assert len({experiment_identity(config)["method"] for config in variants}) == len(variants)
+    assert all(config["dataset"]["patch_size"] == 256 and config["seed"] == 123 for config in variants)
+
+
+@pytest.mark.parametrize("variant", ["without_ig_sagn", "plain_mask_head", "without_hhrm", "local_only"])
+def test_paper_component_controls_train_and_reload(tmp_path, variant):
+    manifest = jpeg_manifest(tmp_path, 32)
+    dataset = tmp_path / "dataset.yaml"
+    dataset.write_text(f"dataset:\n  name: synthetic\n  input_mode: jpeg_intensity\n  manifest: {manifest.as_posix()}\n")
+    config = build_config(dataset, variant, smoke=True, device="cpu")
+    checkpoint = run_training(config, tmp_path / "run")
+    report = run_inference(checkpoint, manifest, tmp_path / "results", metrics=False)
+    assert report["evaluation_scope"] == "smoke"
+    assert report["method"] == experiment_identity(config)["method"]
+    assert report["evaluation_input"] == "decoded_8bit_grayscale_png"
+    assert (tmp_path / "results/predictions_intensity/synthetic_test.png").is_file()
 
 
 @pytest.mark.parametrize("control", ["visual_only", "uniform", "clipping_matched_l1", "hcw"])
