@@ -97,6 +97,7 @@
 !/scripts/__init__.py
 !/scripts/benchmark_inference.py
 !/scripts/compute_model_complexity.py
+!/scripts/evaluate_manuscript_png.py
 !/scripts/fit_landsat_normalization.py
 !/scripts/model_profiling.py
 !/scripts/prepare_landsat_jpeg.py

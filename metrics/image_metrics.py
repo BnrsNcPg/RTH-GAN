@@ -21,6 +21,12 @@ def evaluation_array(value, *, name="image"):
     return np.clip(value, 0.0, 1.0)
 
 
+def intensity_uint8(value):
+    """Encode a normalized [-1, 1] IR tensor as an 8-bit grayscale image."""
+    unit = evaluation_array((value + 1) / 2, name="IR intensity")
+    return np.rint(unit * 255).astype(np.uint8)
+
+
 def grayscale_to_three_channel(value: torch.Tensor) -> torch.Tensor:
     """Repeat grayscale intensity without pseudo-colour or contrast changes."""
     if not isinstance(value, torch.Tensor):

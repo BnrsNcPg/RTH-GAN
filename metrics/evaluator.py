@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from PIL import Image
 
 from experiment_utils import package_version, write_json
 from .image_metrics import (
@@ -12,6 +13,7 @@ from .image_metrics import (
     compute_ms_ssim,
     evaluation_array,
     evaluation_to_lpips_range,
+    intensity_uint8,
     grayscale_to_three_channel,
 )
 
@@ -26,6 +28,7 @@ DEFAULT_METRICS = {
     "ms_ssim": False,
 }
 PAIRWISE = ("psnr", "ssim", "rmse", "lpips", "ms_ssim")
+PNG_EVALUATION_INPUT = "decoded_8bit_grayscale_png"
 
 
 def descriptive_statistics(values) -> dict:
@@ -126,6 +129,15 @@ class UnifiedEvaluator:
                     self._kid.update(generated_rgb, real=False)
         self.rows.append(row)
         return row
+
+    def add_png(self, pair_id, prediction_path, target, *, dataset, subset, method):
+        """Score a saved prediction against a decoded JPEG target in [-1, 1]."""
+        with Image.open(prediction_path) as image:
+            if image.format != "PNG" or image.mode not in {"L", "RGB"}:
+                raise ValueError(f"Expected an 8-bit grayscale or RGB PNG: {prediction_path}")
+            prediction = np.asarray(image.convert("L"), dtype=np.float32) / 255
+        reference = intensity_uint8(target).astype(np.float32) / 255
+        return self.add(pair_id, prediction, reference, dataset=dataset, subset=subset, method=method)
 
     def _distribution_metrics(self) -> tuple[float | None, dict | None, list[str]]:
         enabled = self.settings["metrics"]

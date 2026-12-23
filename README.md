@@ -70,6 +70,13 @@ the PINN remains frozen during generator training.
 python infer_rthgan.py --checkpoint runs/rthgan_seed42/checkpoints/best.pth --manifest /path/to/manifest.csv --output-dir results/rthgan_seed42 --device cuda:0
 ```
 
+JPEG inference scores the exported 8-bit PNGs. Evaluate a directory of existing
+grayscale or RGB PNGs with the same evaluator and one file per manifest pair ID.
+
+```bash
+python scripts/evaluate_manuscript_png.py --dataset-config configs/dataset/landsat_jpeg.yaml --prediction-dir predictions/baseline_seed42 --method baseline --seed 42 --output-dir results/baseline_seed42 --device cuda:0
+```
+
 Quantitative training can use `train_rthgan.py` with explicit `--dataset-config`,
 `--model-config`, `--train-config`, `--thermal-config`, and `--output-dir`.
 Fill physical normalization and sensor-response fields using actual data.

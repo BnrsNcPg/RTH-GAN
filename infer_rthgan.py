@@ -13,7 +13,8 @@ from torch.utils.data import DataLoader, Subset
 from data.landsat import LandsatPairedDataset
 from data.jpeg_pairs import JPEGIntensityDataset
 from experiment_utils import file_sha256, git_commit, read_yaml, write_json
-from metrics.evaluator import UnifiedEvaluator
+from metrics.evaluator import PNG_EVALUATION_INPUT, UnifiedEvaluator
+from metrics.image_metrics import intensity_uint8
 from models.manuscript_ablation import build_manuscript_generator
 from manuscript_protocol import experiment_identity, checkpoint_metadata
 
@@ -60,15 +61,17 @@ def run_inference(checkpoint, manifest, output_dir, *, split="test", device="cpu
             pair_id = batch["pair_id"][0]
             np.save(output / "predictions_normalized" / (pair_id + ".npy"), prediction[0, 0].numpy(), allow_pickle=False)
             if intensity:
-                pixels = ((prediction[0, 0] + 1) * 127.5).clamp(0, 255).round().numpy().astype(np.uint8)
-                Image.fromarray(pixels).save(output / "predictions_intensity" / (pair_id + ".png"))
+                png = output / "predictions_intensity" / (pair_id + ".png")
+                Image.fromarray(intensity_uint8(prediction)).save(png)
             else:
                 np.save(output / "predictions_kelvin" / (pair_id + ".npy"), dataset.normalization(prediction)[0, 0].numpy(), allow_pickle=False)
             np.save(output / "ground_truth_normalized" / (pair_id + ".npy"), target[0, 0].numpy(), allow_pickle=False)
             generated_unit, target_unit = (prediction + 1) / 2, (target + 1) / 2
             clipped_pixels += int(((target_unit < 0) | (target_unit > 1)).sum())
             total_pixels += target_unit.numel()
-            if evaluator:
+            if evaluator and intensity:
+                evaluator.add_png(pair_id, png, target, dataset=dataset_name, subset=split, method=method)
+            elif evaluator:
                 if range_policy == "clip":
                     generated_unit, target_unit = generated_unit.clamp(0, 1), target_unit.clamp(0, 1)
                 evaluator.add(pair_id, generated_unit, target_unit, dataset=dataset_name, subset=split, method=method)
@@ -86,6 +89,7 @@ def run_inference(checkpoint, manifest, output_dir, *, split="test", device="cpu
         "auxiliary_definition": state.get("auxiliary_definition"),
         "training_objectives": state.get("training_objectives"),
         "data_preparation": state["statistics"].get("preparation"),
+        "evaluation_input": PNG_EVALUATION_INPUT if intensity else "normalized_float32",
         "evaluation_scope": "smoke" if max_samples or state["config"]["training"].get("max_batches") else "formal",
         "range_policy": range_policy, "out_of_range_reference_pixels": clipped_pixels,
         "reference_pixel_count": total_pixels, "reference_context_used_by_generator": False}

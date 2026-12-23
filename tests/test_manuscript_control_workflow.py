@@ -12,7 +12,9 @@ from experiment_utils import deep_merge, file_sha256, read_yaml
 from infer_rthgan import run_inference
 from manuscript_protocol import experiment_identity, checkpoint_metadata, training_objectives
 from manuscript_training import ManuscriptTrainer
+from metrics.image_metrics import compute_metrics
 from models.manuscript_ablation import build_manuscript_generator
+from scripts.evaluate_manuscript_png import evaluate_pngs
 from scripts.run_manuscript_ablation import build_config
 from train_rthgan import run_training
 
@@ -114,13 +116,26 @@ def test_unet_training_resume_and_inference_use_the_saved_variant(tmp_path, vari
     before_history = (run / "history.jsonl").read_bytes()
     run_training(config, run, resume=run / "checkpoints/last.pth")
     assert (run / "history.jsonl").read_bytes() == before_history
-    report = run_inference(checkpoint, manifest, tmp_path / "results", split="test", metrics=False)
+    evaluation = {"evaluation": {"metrics": {"lpips": False, "fid": False, "kid": False}}}
+    report = run_inference(checkpoint, manifest, tmp_path / "results", split="test", evaluation_config=evaluation)
     assert report["generator_variant"] == variant
     assert report["auxiliary_control"] == "visual_only"
     assert report["selected_checkpoint"] == state["selection"]
     assert report["auxiliary_definition"]["effective_additional_l1_coefficient"] == 0
     assert report["experiment_name"] == config["experiment_name"]
-    assert (tmp_path / "results/predictions_intensity/synthetic_test.png").is_file()
+    assert report["evaluation_input"] == "decoded_8bit_grayscale_png"
+    prediction_path = tmp_path / "results/predictions_intensity/synthetic_test.png"
+    with Image.open(prediction_path) as png, Image.open(tmp_path / "test_infrared.jpg") as jpeg:
+        expected = compute_metrics(np.asarray(png, dtype=np.float32) / 255,
+                                   np.asarray(jpeg, dtype=np.float32) / 255)
+        external = tmp_path / "external"
+        external.mkdir()
+        png.convert("RGB").save(external / prediction_path.name)
+    rescored = evaluate_pngs(config["dataset"], external, tmp_path / "rescored",
+                             method="baseline", evaluation_config=evaluation)
+    for metric in ("psnr", "ssim", "rmse"):
+        assert report[metric.upper()]["mean"] == pytest.approx(expected[metric], abs=1e-9)
+        assert rescored[metric.upper()] == report[metric.upper()]
 
 
 def test_matched_control_records_coefficient_config_and_selected_checkpoint(tmp_path):
