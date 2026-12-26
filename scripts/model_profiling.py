@@ -13,6 +13,7 @@ import torch
 from torch import nn
 from torchvision.ops import DeformConv2d
 
+from manuscript_protocol import checkpoint_config
 from models.manuscript_ablation import ManuscriptUNetAblation, build_manuscript_generator
 from models.modules.manuscript_hierarchy import MaskGuidedRegionEmbedding, NodeToSpatialProjection
 from models.rghsg import ReflectancePriorAttention
@@ -27,7 +28,7 @@ def build_profile_generator(method, config, device, checkpoint=None):
             state = torch.load(checkpoint, map_location=device, weights_only=False)
             if state.get("format") != "rthgan_manuscript_v1":
                 raise ValueError("Expected a manuscript RTH-GAN checkpoint")
-            config = state["config"]  # Profile exactly the saved architecture.
+            config = checkpoint_config(state)
         if config["model"].get("name", name) != name:
             raise ValueError("Method and model architecture do not match")
         generator = build_manuscript_generator(config["model"]).to(device)

@@ -84,6 +84,12 @@ Fill physical normalization and sensor-response fields using actual data.
 The historical manuscript registries remain available with `--protocol-config`.
 `configs/model/rthgan_hyperbolic_hierarchy.yaml` defines the HHRM model.
 The paper registry exposes the Table 7 and Table 8 rows as `--variant` values.
+Direct construction with `RetinexGuidedHyperbolicGenerator` and training with
+`train_rthgan.py` also default to HHRM. Four foreground nodes and four background
+nodes are pooled into two groups and a shared scene root. HHRM aggregates the
+tree with Fréchet means, propagates context top-down and passes its spatial
+readout to TAFF. The historical radial model is selected explicitly with
+`--model-config configs/model/rthgan_manuscript.yaml`.
 Use `train_rthgan.py --architecture-mode` with the same dataset, training,
 and thermal configurations to run the architecture controls. See the
 [HHRM technical notes](docs/hyperbolic_hierarchy_refactor.md) for commands and the
@@ -94,7 +100,7 @@ comparison protocol.
 ```bash
 python -m pytest -q
 python scripts/smoke_rthgan_manuscript.py --output-dir results/synthetic_smoke
-python scripts/smoke_rthgan_manuscript.py --architecture-mode hyperbolic_hierarchy --output-dir results/synthetic_hhrm
+python scripts/smoke_rthgan_manuscript.py --architecture-mode legacy_radial --output-dir results/synthetic_legacy_radial
 ```
 
 The smoke command generates synthetic rasters and validates reduced-model
@@ -106,8 +112,8 @@ The profiling defaults select RTH-GAN. Use explicit random-weight diagnostics,
 or supply the same trained checkpoint used for inference:
 
 ```bash
-python scripts/compute_model_complexity.py --input-size 512 --device cpu --output-root results/profile
-python scripts/benchmark_inference.py --untrained --input-size 512 --device cuda:0 --warmup 20 --iterations 100 --output-root results/profile
+python scripts/compute_model_complexity.py --input-size 256 --device cpu --output-root results/profile
+python scripts/benchmark_inference.py --untrained --input-size 256 --device cuda:0 --warmup 20 --iterations 100 --output-root results/profile
 ```
 
 For trained-model profiling add `--checkpoint /path/to/model.pth` to both

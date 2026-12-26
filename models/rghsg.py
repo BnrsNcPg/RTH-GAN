@@ -193,10 +193,12 @@ class PlainSkipFusion(nn.Module):
 
 
 class RetinexGuidedHyperbolicGenerator(nn.Module):
+    """Pool 4+4 region nodes by default and fuse the HHRM readout with TAFF."""
+
     def __init__(self, *, widths=(40, 80, 160, 320), depths=(2, 2, 6, 2),
                  feature_channels=64, masks=None, attention_heads=4, curvature=1., tangent_bound=.5, pinn=None,
                  attention_query_chunk_size=0, fusion_variant="full", rpa_variant="full",
-                 architecture_mode="legacy_radial", hyperbolic_curvature=None,
+                 architecture_mode="hyperbolic_hierarchy", hyperbolic_curvature=None,
                  hyperbolic_embedding_dim=None, num_fg_nodes=None, num_bg_nodes=4,
                  hierarchy_depth=3, frechet_iterations=4, node_pool_temperature=4.,
                  hierarchical_gate_enabled=None, ig_sagn_variant="full", mask_head_variant="full"):

@@ -7,13 +7,28 @@ def intensity_control(config):
     return thermal.get("control", thermal.get("weighting", "hcw"))
 
 
+def config_with_rgg_architecture(config, *, default="hyperbolic_hierarchy"):
+    model = config["model"]
+    generator = model.get("generator", {})
+    if model.get("variant", "rgg") != "rgg" or "architecture_mode" in generator:
+        return config
+    return {**config, "model": {**model, "generator": {**generator, "architecture_mode": default}}}
+
+
+def checkpoint_config(state):
+    """Recover the effective architecture of checkpoints predating explicit modes."""
+    saved_architecture = state.get("architecture") or {}
+    return config_with_rgg_architecture(state["config"],
+                                        default=saved_architecture.get("architecture_mode", "legacy_radial"))
+
+
 def experiment_identity(config):
     """Keep legacy labels while giving explicit ablations distinct result rows."""
     intensity = config["dataset"].get("input_mode", "quantitative_landsat") == "jpeg_intensity"
     model = config["model"]
     generator = model.get("generator", {})
     variant = model.get("variant", "rgg")
-    mode = generator.get("architecture_mode", "legacy_radial") if variant == "rgg" else "none"
+    mode = generator.get("architecture_mode", "hyperbolic_hierarchy") if variant == "rgg" else "none"
     gate_disabled = generator.get("hierarchical_gate_enabled") is False
     if mode == "hyperbolic_hierarchy" and gate_disabled:
         mode = "hyperbolic_hierarchy_no_gate"

@@ -98,7 +98,8 @@ def test_rghsg_output_masks_and_all_guidance_paths_have_gradients():
     assert details["masks"].abs().max() <= 1
     output.square().mean().backward()
     for branch in (model.illumination_encoder, model.reflectance_encoder, model.visible_encoder,
-                   model.rpa, model.semantic_logits, model.fusion.interpolation, model.fusion.gate):
+                   model.rpa, model.semantic_logits, model.region_embedding, model.relation_model,
+                   model.node_to_spatial, model.fusion.gate):
         gradients = [parameter.grad for parameter in branch.parameters() if parameter.requires_grad]
         assert gradients and all(gradient is not None and torch.isfinite(gradient).all() for gradient in gradients)
         assert sum(float(gradient.abs().sum()) for gradient in gradients) > 0

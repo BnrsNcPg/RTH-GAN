@@ -16,7 +16,7 @@ from experiment_utils import file_sha256, git_commit, read_yaml, write_json
 from metrics.evaluator import PNG_EVALUATION_INPUT, UnifiedEvaluator
 from metrics.image_metrics import intensity_uint8
 from models.manuscript_ablation import build_manuscript_generator
-from manuscript_protocol import experiment_identity, checkpoint_metadata
+from manuscript_protocol import checkpoint_config, checkpoint_metadata, experiment_identity
 
 
 def run_inference(checkpoint, manifest, output_dir, *, split="test", device="cpu",
@@ -28,7 +28,8 @@ def run_inference(checkpoint, manifest, output_dir, *, split="test", device="cpu
     state = torch.load(checkpoint, map_location=device, weights_only=False)
     if state.get("format") != "rthgan_manuscript_v1":
         raise ValueError("Expected a manuscript RTH-GAN checkpoint")
-    generator = build_manuscript_generator(state["config"]["model"]).to(device).eval()
+    config = checkpoint_config(state)
+    generator = build_manuscript_generator(config["model"]).to(device).eval()
     architecture = generator.architecture_metadata() if hasattr(generator, "architecture_metadata") else None
     saved_architecture = state.get("architecture")
     if saved_architecture is not None and saved_architecture != architecture:
@@ -38,11 +39,11 @@ def run_inference(checkpoint, manifest, output_dir, *, split="test", device="cpu
     if intensity:
         if file_sha256(manifest) != state["statistics"]["manifest_sha256"]:
             raise ValueError("JPEG evaluation manifest must match the training snapshot")
-        dataset = JPEGIntensityDataset(manifest, split=split, patch_size=state["config"]["dataset"].get("patch_size"))
+        dataset = JPEGIntensityDataset(manifest, split=split, patch_size=config["dataset"].get("patch_size"))
     else:
         dataset = LandsatPairedDataset(manifest, state["statistics"], split=split, require_context=False)
     dataset_name = state["statistics"]["dataset" if intensity else "sensor"]
-    identity = experiment_identity(state["config"])
+    identity = experiment_identity(config)
     method = identity["method"]
     if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", value) for value in dataset.frame.pair_id):
         raise ValueError("Pair IDs must be safe file basenames")

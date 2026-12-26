@@ -147,12 +147,13 @@ PixelShuffle(2)、GELU、3×3 卷积和 Tanh。无融合门控对照取两分支
 ## 配置与消融
 
 模型字段位于 `model.generator`。论文原模型和 512 profiling 配置
-显式选用 `legacy_radial`。旧配置省略架构字段时默认为同一模式。
+显式选用 `legacy_radial`。加载省略架构字段的旧检查点时，按其保存的
+架构元数据恢复，早期无元数据的版本使用 `legacy_radial`。
 `configs/model/rthgan_hyperbolic_hierarchy.yaml` 显式选择完整模型。
 
 | 字段 | 默认或约束 |
 |---|---|
-| architecture_mode | legacy_radial |
+| architecture_mode | hyperbolic_hierarchy |
 | feature_channels / hyperbolic_embedding_dim | C=64，D 未指定时等于 C |
 | masks / num_fg_nodes | N=4，两个名字同时指定时数值应相等 |
 | num_bg_nodes | 4 |

@@ -20,7 +20,7 @@ from models.rghsg import ARCHITECTURE_MODES
 from train_rthgan import run_training
 
 
-def run_smoke(output_dir, *, architecture_mode="legacy_radial", device="cpu"):
+def run_smoke(output_dir, *, architecture_mode="hyperbolic_hierarchy", device="cpu"):
     import rasterio
     root = Path(output_dir).resolve()
     if root.exists():
@@ -75,7 +75,7 @@ def run_smoke(output_dir, *, architecture_mode="legacy_radial", device="cpu"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--architecture-mode", choices=ARCHITECTURE_MODES, default="legacy_radial")
+    parser.add_argument("--architecture-mode", choices=ARCHITECTURE_MODES, default="hyperbolic_hierarchy")
     parser.add_argument("--device", default="cpu")
     args = parser.parse_args()
     result = run_smoke(args.output_dir, architecture_mode=args.architecture_mode, device=args.device)

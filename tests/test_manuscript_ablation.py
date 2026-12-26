@@ -49,20 +49,26 @@ def test_fusion_ablation_uses_defined_operator_and_only_retained_parameters(vari
 
 
 def test_default_factory_preserves_full_model_checkpoint_contract():
-    settings = tiny_settings()
+    settings = {**tiny_settings(), "masks": 4}
     original = RetinexGuidedHyperbolicGenerator(**settings).eval()
     restored = build_manuscript_generator({"name": "rthgan_manuscript", "generator": settings}).eval()
     assert original.state_dict().keys() == restored.state_dict().keys()
     restored.load_state_dict(original.state_dict(), strict=True)
     visible = torch.rand(1, 3, 32, 32)
     with torch.no_grad():
-        torch.testing.assert_close(original(visible), restored(visible))
+        prediction, details = restored(visible, return_details=True)
+        torch.testing.assert_close(original(visible), prediction)
+    assert original.architecture_mode == restored.architecture_mode == "hyperbolic_hierarchy"
+    assert restored.architecture_metadata()["num_fg_nodes"] == restored.architecture_metadata()["num_bg_nodes"] == 4
+    assert details["node_embeddings"].shape[:2] == (1, 8)
+    assert details["frechet_residuals"].shape == (1, 3)
+    assert all(name in details for name in ("foreground_group", "background_group", "scene_root", "F_hyp"))
 
 
 @pytest.mark.parametrize("variant", ["mean", "local_only", "fixed_mean"])
 def test_rgg_fusion_ablations_keep_decoder_shape_and_upstream_gradients(variant):
     model = build_manuscript_generator({"variant": "rgg", "generator": {
-        **tiny_settings(), "fusion_variant": variant}})
+        **tiny_settings(), "architecture_mode": "legacy_radial", "fusion_variant": variant}})
     output, details = model(torch.rand(1, 3, 32, 32), return_details=True)
     assert output.shape == (1, 1, 32, 32) and output.abs().max() <= 1
     assert details["foreground"].shape == (1, 8, 16, 16)

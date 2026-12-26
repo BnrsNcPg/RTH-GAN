@@ -98,15 +98,23 @@ def test_cpu_benchmark_reports_latency_and_fps_with_no_gpu_memory_measurement():
     assert report["peak_gpu_memory_mb"] is None
 
 
-def test_checkpoint_builder_uses_saved_architecture_instead_of_cli_config(tmp_path):
+@pytest.mark.parametrize("saved_mode", [None, "hyperbolic_hierarchy"])
+def test_checkpoint_builder_uses_saved_architecture_instead_of_cli_config(tmp_path, saved_mode):
     method = read_yaml("configs/methods/rthgan_manuscript.yaml")
     config = {"model": {"name": "rthgan_manuscript", "generator": {
         "widths": [4, 8, 16, 32], "depths": [1, 1, 1, 1], "feature_channels": 8, "attention_heads": 2}}}
-    model = build_profile_generator(method, config, "cpu")
+    generator_config = config["model"]["generator"]
+    if saved_mode is not None:
+        generator_config["architecture_mode"] = saved_mode
+    model_config = {"model": {**config["model"], "generator": {
+        **generator_config, "architecture_mode": saved_mode or "legacy_radial",
+    }}}
+    model = build_profile_generator(method, model_config, "cpu")
     path = tmp_path / "checkpoint.pth"
     torch.save({"format": "rthgan_manuscript_v1", "config": config,
                 "trainer": {"generator": model.state_dict()}}, path)
     restored = build_profile_generator(method, read_yaml("configs/model/rthgan_manuscript.yaml"), "cpu", path)
+    assert restored.architecture_mode == (saved_mode or "legacy_radial")
     assert parameter_counts(restored) == parameter_counts(model)
     for key, value in model.state_dict().items():
         torch.testing.assert_close(restored.state_dict()[key], value)

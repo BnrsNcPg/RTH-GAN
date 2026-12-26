@@ -85,7 +85,7 @@ class ManuscriptUNetAblation(UNetGenerator):
 
 
 def build_manuscript_generator(model_config: Mapping):
-    """Build from config['model']; omitted variant preserves the full RGG path."""
+    """Build from config['model'], defaulting to the full HHRM generator."""
     if model_config.get("name", "rthgan_manuscript") != "rthgan_manuscript":
         raise ValueError("Manuscript generator requires model.name=rthgan_manuscript")
     variant = model_config.get("variant", "rgg")

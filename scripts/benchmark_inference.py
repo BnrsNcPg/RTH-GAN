@@ -49,7 +49,7 @@ def main():
     weights.add_argument("--checkpoint", type=Path)
     weights.add_argument("--untrained", action="store_true", help="Explicit random-weight engineering diagnostic only")
     parser.add_argument("--method-config", type=Path, default=Path("configs/methods/rthgan_manuscript.yaml"))
-    parser.add_argument("--model-config", type=Path, default=Path("configs/model/rthgan_manuscript_profile_512.yaml"))
+    parser.add_argument("--model-config", type=Path, default=Path("configs/model/rthgan_hyperbolic_hierarchy.yaml"))
     parser.add_argument("--input-size", type=int, default=256)
     parser.add_argument("--warmup", type=int, default=20)
     parser.add_argument("--iterations", type=int, default=100)

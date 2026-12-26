@@ -20,7 +20,7 @@ from experiment_utils import (canonical_config_hash, deep_merge, file_sha256, fi
     git_status_snapshot, read_yaml, seed_everything, utc_timestamp, validate_experiment_name,
     write_environment, write_json)
 from manuscript_training import ManuscriptTrainer
-from manuscript_protocol import experiment_identity, uses_pinn
+from manuscript_protocol import config_with_rgg_architecture, experiment_identity, uses_pinn
 from models.rghsg import ARCHITECTURE_MODES
 
 
@@ -40,6 +40,7 @@ def restore_rng(state, loader_generator):
 
 
 def run_training(config, output_dir, *, resume=None):
+    config = config_with_rgg_architecture(config)
     settings = config["training"]
     phases = ("pinn", "warmup", "adversarial")
     for phase in phases:
@@ -235,7 +236,7 @@ def run_training(config, output_dir, *, resume=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset-config", required=True)
-    parser.add_argument("--model-config", default="configs/model/rthgan_manuscript.yaml")
+    parser.add_argument("--model-config", default="configs/model/rthgan_hyperbolic_hierarchy.yaml")
     parser.add_argument("--architecture-mode", choices=ARCHITECTURE_MODES,
                         help="Override model.generator.architecture_mode for a controlled RGG ablation")
     parser.add_argument("--train-config", required=True)

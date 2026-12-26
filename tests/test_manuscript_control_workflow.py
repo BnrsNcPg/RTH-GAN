@@ -1,6 +1,7 @@
 import copy
 import json
 import math
+import sys
 
 import numpy as np
 import pandas as pd
@@ -89,6 +90,20 @@ def test_default_full_resolves_to_the_paper_hhrm_model(tmp_path):
     variants = [build_config(dataset, variant, seed=123) for variant in registry["variants"]]
     assert len({experiment_identity(config)["method"] for config in variants}) == len(variants)
     assert all(config["dataset"]["patch_size"] == 256 and config["seed"] == 123 for config in variants)
+
+
+def test_direct_training_cli_selects_the_paper_model_by_default(monkeypatch):
+    import train_rthgan
+
+    launched = []
+    monkeypatch.setattr(train_rthgan, "run_training", lambda config, *args, **kwargs: launched.append(config))
+    monkeypatch.setattr(sys, "argv", [
+        "train_rthgan.py", "--dataset-config", "configs/dataset/landsat_jpeg.yaml",
+        "--train-config", "configs/train/manuscript_definitions_v1.yaml",
+        "--thermal-config", "configs/rtd/intensity_control_hcw.yaml", "--output-dir", "runs/full",
+    ])
+    train_rthgan.main()
+    assert launched[0]["model"]["generator"]["architecture_mode"] == "hyperbolic_hierarchy"
 
 
 @pytest.mark.parametrize("variant", ["without_ig_sagn", "plain_mask_head", "without_hhrm", "local_only"])

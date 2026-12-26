@@ -158,17 +158,17 @@ def test_region_source_and_mask_gradients_through_spatial_projection(mode):
 
 
 def test_legacy_weights_load_strictly_and_new_modes_reject_incompatible_architecture():
-    implicit, legacy = generator().eval(), generator(architecture_mode="legacy_radial").eval()
-    checkpoint = implicit.state_dict()
+    original, legacy = (generator(architecture_mode="legacy_radial").eval() for _ in range(2))
+    checkpoint = original.state_dict()
     assert checkpoint.keys() == legacy.state_dict().keys()
     assert "fusion.interpolation.0.weight" in checkpoint
     assert "_hierarchy_state_code" not in checkpoint
     legacy.load_state_dict(checkpoint, strict=True)
     visible = torch.rand(1, 3, 32, 32)
     with torch.no_grad():
-        torch.testing.assert_close(implicit(visible), legacy(visible), atol=0, rtol=0)
+        torch.testing.assert_close(original(visible), legacy(visible), atol=0, rtol=0)
 
-    hierarchy = generator(architecture_mode="hyperbolic_hierarchy").eval()
+    hierarchy = generator().eval()
     euclidean = generator(architecture_mode="euclidean_hierarchy").eval()
     assert sum(p.numel() for p in hierarchy.parameters()) == sum(p.numel() for p in euclidean.parameters())
     with pytest.raises(RuntimeError, match="Checkpoint architecture is incompatible"):

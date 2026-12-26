@@ -15,7 +15,7 @@ from scripts.model_profiling import build_profile_generator, contraction_counts,
 def main():
     parser = argparse.ArgumentParser(description="Count actual generator parameters and estimate contraction FLOPs, including dense PINN priors.")
     parser.add_argument("--method-config", type=Path, default=Path("configs/methods/rthgan_manuscript.yaml"))
-    parser.add_argument("--model-config", type=Path, default=Path("configs/model/rthgan_manuscript_profile_512.yaml"))
+    parser.add_argument("--model-config", type=Path, default=Path("configs/model/rthgan_hyperbolic_hierarchy.yaml"))
     parser.add_argument("--input-size", type=int, default=256)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--checkpoint", type=Path, help="Optional saved architecture/weights; required to describe a trained model")

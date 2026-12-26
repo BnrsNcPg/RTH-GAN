@@ -182,7 +182,7 @@ def test_hierarchy_ablations_receive_distinct_result_identities():
     identities = [experiment_identity(deep_merge(base, {"model": {"generator": {"architecture_mode": mode}}}))
                   for mode in ARCHITECTURE_MODES]
     assert len({identity["method"] for identity in identities}) == len(ARCHITECTURE_MODES)
-    assert identities[0] == experiment_identity(base)
+    assert experiment_identity(base)["architecture_mode"] == "hyperbolic_hierarchy"
     bypass = {"architecture_mode": "hyperbolic_hierarchy_only"}
     implicit_bypass = experiment_identity(deep_merge(base, {"model": {"generator": bypass}}))
     explicit_bypass = experiment_identity(deep_merge(
